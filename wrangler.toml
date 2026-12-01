@@ -1,0 +1,23 @@
+name = "recordmate-api"
+compatibility_date = "2026-12-01"
+main = "src/index.js"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "recordmate"
+database_id = "68ec0929-8e0c-457c-b471-267c0cef732d"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "recordmate-images"
+
+[vars]
+PAYMENTS_MODE = "PILOT_OFFLINE"
+EMAIL_PROVIDER = "log"
+JWT_SECRET = "recordmate-dev-secret-change-me"
+COLLEGE_EMAIL_DOMAIN = "pilotcollege.ac.in"
+APP_ORIGIN = "http://localhost:8787"
+COOKIE_SECURE = "false"
+
+[observability]
+enabled = true

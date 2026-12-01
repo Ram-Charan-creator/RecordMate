@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RecordMate &mdash; Campus Record Assistance</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  body{font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#FFFFFF;color:#111827}
+  .brand{color:#F97316}
+  .btn-primary{background:#F97316;color:#fff;border-radius:.5rem;padding:.6rem 1.25rem;font-weight:600;width:100%;}
+  .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+  .surface{background:#F9FAFB}
+  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.6rem .9rem;width:100%;outline:none;}
+  .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
+</style>
+<script>
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    window.__API_BASE__ = 'http://localhost:8787';
+  }
+</script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+<nav class="border-b border-gray-200 bg-white/80 backdrop-blur sticky top-0 z-40">
+  <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
+    </div>
+    <div class="hidden md:flex gap-6 text-sm font-medium text-gray-600">
+      <a href="#" class="hover:text-orange-500">How it works</a>
+      <a href="#" class="hover:text-orange-500">Permitted services</a>
+      <a href="#" class="hover:text-orange-500">Safety &amp; integrity</a>
+    </div>
+    <div id="navAuth" class="flex items-center gap-3"></div>
+  </div>
+</nav>
+
+<main class="flex-1 max-w-3xl mx-auto px-4 py-10">
+  <section class="text-center mb-16">
+    <h1 class="text-3xl md:text-4xl font-bold text-gray-900 mb-4">Record help, done right.</h1>
+    <p class="text-gray-600 max-w-xl mx-auto text-lg">
+      A lightweight campus marketplace for permitted record-related assistance&mdash;formatting, transcription, diagram preparation, binding/printing coordination, and reference notes. Post a request, match with a verified student worker, pay safely, and confirm handover with a 6-digit OTP.
+    </p>
+  </section>
+
+  <div class="grid md:grid-cols-3 gap-6 mb-14">
+    <div class="surface p-6 rounded-xl border border-gray-100">
+      <div class="text-orange-500 font-bold text-sm mb-2">1</div>
+      <h3 class="font-semibold mb-2">Post a request</h3>
+      <p class="text-sm text-gray-600">Create a permitted record-assistance request with a fixed price and campus handover spot.</p>
+    </div>
+    <div class="surface p-6 rounded-xl border border-gray-100">
+      <div class="text-orange-500 font-bold text-sm mb-2">2</div>
+      <h3 class="font-semibold mb-2">A worker accepts</h3>
+      <p class="text-sm text-gray-600">A verified student worker claims your request. You pay through the split-payment gateway (funds held on hold).</p>
+    </div>
+    <div class="surface p-6 rounded-xl border border-gray-100">
+      <div class="text-orange-500 font-bold text-sm mb-2">3</div>
+      <h3 class="font-semibold mb-2">Handover OTP</h3>
+      <p class="text-sm text-gray-600">Meet at the safe zone, show your 6-digit OTP, and the worker marks the order complete to release payout.</p>
+    </div>
+  </div>
+
+  <section class="surface p-8 rounded-xl border border-gray-100 mb-12">
+    <h2 class="font-bold text-lg mb-6">Academic integrity &amp; permitted use</h2>
+    <p class="text-sm text-gray-600 mb-4">
+      RecordMate only facilitates <strong>institution-permitted record-related services</strong>: transcription, formatting, diagram preparation, binding/printing coordination, and reference notes. The platform must <strong>not</strong> be used to submit work completed by someone else as your own assessed academic work.
+    </p>
+    <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 text-sm text-orange-800">
+      By continuing, you agree to the Terms &amp; Conditions and confirm your request is for a permitted record-related service only.
+    </div>
+  </section>
+  <!-- Auth card -->
+  <div class="max-w-md mx-auto surface p-7 rounded-xl border border-gray-100 shadow-sm">
+    <h2 class="font-bold text-xl mb-6 text-center">Sign in with college email</h2>
+    <p class="text-sm text-gray-500 text-center mb-6">
+      A 6-digit OTP will be sent to your <code id="showEmail" class="font-mono text-orange-600"></code>
+    </p>
+
+    <div id="authStepRequest" class="space-y-3">
+      <label class="block text-sm font-medium">College email</label>
+      <input id="authEmail" type="email" class="input" placeholder="name@pilotcollege.ac.in" required>
+      <p class="text-xs text-gray-500">We never share your email or phone number publicly.</p>
+      <button id="btnRequestOtp" class="btn-primary">Send OTP</button>
+      <p id="authMsg" class="text-sm min-h-[1.2rem]"></p>
+    </div>
+
+    <div id="authStepVerify" class="hidden space-y-3">
+      <label class="block text-sm font-medium">Enter 6-digit OTP</label>
+      <input id="authOtp" type="text" class="input font-mono letter-spacing-widest text-center" maxlength="6" placeholder="000000" required>
+      <button id="btnVerifyOtp" class="btn-primary">Verify OTP</button>
+      <p id="authMsgVerify" class="text-sm min-h-[1.2rem]"></p>
+      <p class="text-xs text-gray-500 text-center">Didn't receive it?
+        <button id="btnResend" class="text-orange-600 hover:underline font-medium">Resend OTP</button>
+      </p>
+    </div>
+  </div>
+</main>
+
+<footer class="border-t border-gray-200 bg-white mt-auto py-8">
+  <div class="max-w-4xl mx-auto px-4 text-xs text-gray-400 text-center">
+    RecordMate MVP &bull; Single-college pilot &bull; Not a substitute for assessed academic work
+  </div>
+</footer>
+
+<script src="/_shared.js"></script>
+<script>
+const el = (id)=>document.getElementById(id);
+const showEmail = el('showEmail');
+const authEmail = el('authEmail');
+const btnRequestOtp = el('btnRequestOtp');
+const btnVerifyOtp = el('btnVerifyOtp');
+const btnResend = el('btnResend');
+const stepRequest = el('authStepRequest');
+const stepVerify = el('authStepVerify');
+const msg = el('authMsg');
+const msgVerify = el('authMsgVerify');
+let pendingEmail = '';
+
+function setMsg(target,text,type='error'){target.textContent=text;target.className='text-sm '+(type==='success'?'text-green-600':'text-red-600');}
+
+async function updateNav(){
+  const m = await me();
+  const nav = el('navAuth');
+  if(m){ nav.innerHTML = `<span class="text-sm text-gray-600">${escapeHtml(m.display_name)}</span> <button onclick="window.appLogout()" class="text-sm text-orange-600 hover:underline">Logout</button>`; }
+  else { nav.innerHTML = `<button onclick="window.location='/' " class="text-sm text-orange-600 hover:underline">Sign in</button>`; }
+}
+window.appLogout = logout;
+
+btnRequestOtp.addEventListener('click', async ()=>{
+  const email = authEmail.value.trim().toLowerCase();
+  if(!email){ setMsg(msg,'Enter your college email'); return; }
+  btnRequestOtp.disabled=true; btnRequestOtp.textContent='Sending...';
+  showEmail.textContent = email;
+  pendingEmail = email;
+  const r = await requestOtp(email);
+  btnRequestOtp.disabled=false; btnRequestOtp.textContent='Send OTP';
+  if(r && r.ok){ setMsg(msg,'OTP sent. Check your inbox.','success');
+    const dev = r.headers && r.headers.get('x-dev-otp');
+    if(dev){ setMsg(msg,`[DEV] OTP: ${dev}  (X-Dev-OTP header)`,'success'); }
+    stepRequest.classList.add('hidden'); stepVerify.classList.remove('hidden'); authOtp.focus();
+  } else { setMsg(msg,(r && r.data && r.data.error)||'Failed to send OTP'); }
+});
+
+btnVerifyOtp.addEventListener('click', async ()=>{
+  const otp = authOtp.value.trim();
+  if(!otp){ setMsg(msgVerify,'Enter the OTP'); return; }
+  btnVerifyOtp.disabled=true; btnVerifyOtp.textContent='Verifying...';
+  const r = await verifyOtp(pendingEmail, otp);
+  btnVerifyOtp.disabled=false; btnVerifyOtp.textContent='Verify OTP';
+  if(r && r.ok){ location.href='/dashboard.html'; }
+  else { setMsg(msgVerify,(r && r.data && r.data.error)||'Invalid OTP'); }
+});
+
+btnResend.addEventListener('click', ()=>{
+  stepRequest.classList.remove('hidden'); stepVerify.classList.add('hidden');
+  authOtp.value=''; setMsg(msgVerify,'');
+});
+
+function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));}
+
+updateNav();
+</script>
+</body>
+</html>
