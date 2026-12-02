@@ -246,3 +246,24 @@ function relativeTime(ts) {
   const d = new Date(Number(ts));
   return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+
+// ---------- Theme (Light / Dark) ----------
+function getTheme() {
+  try {
+    return localStorage.getItem('rm_theme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.classList.toggle('dark', isDark);
+  try {
+    localStorage.setItem('rm_theme', isDark ? 'dark' : 'light');
+  } catch {}
+  return isDark ? 'dark' : 'light';
+}
+function toggleTheme() {
+  return applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+}
+applyTheme(getTheme());
