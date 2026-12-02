@@ -28,6 +28,13 @@ async function api(path, opts = {}) {
 }
 
 // ---------- Auth ----------
+async function firebaseLogin(idToken, displayName) {
+  return api('/api/auth/firebase', {
+    method: 'POST',
+    body: { id_token: idToken, display_name: displayName || '' },
+    skipAuthRedirect: true,
+  });
+}
 async function requestOtp(email) {
   return api('/api/auth/request-otp', { method: 'POST', body: { email }, skipAuthRedirect: true });
 }

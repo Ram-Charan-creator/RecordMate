@@ -10,9 +10,14 @@
   .brand{color:#F97316}
   .btn-primary{background:#F97316;color:#fff;border-radius:.625rem;padding:.7rem 1.25rem;font-weight:600;width:100%;}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+  .btn-google{background:#fff;color:#111827;border:1px solid #d1d5db;border-radius:.625rem;padding:.65rem 1rem;font-weight:600;width:100%;display:flex;align-items:center;justify-content:center;gap:.6rem;}
+  .btn-google:hover{background:#f9fafb;}
+  .btn-google:disabled{opacity:.6;cursor:not-allowed}
   .surface{background:#F9FAFB}
-  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.625rem;padding:.65rem .9rem;width:100%;outline:none;}
+  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.625rem;padding:.6rem .9rem;width:100%;outline:none;}
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
+  .mode-tab{flex:1;padding:.45rem;font-size:.8rem;font-weight:600;border-radius:.5rem;color:#6b7280;}
+  .mode-tab.active{background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.06);}
 </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -67,40 +72,61 @@
       </div>
     </div>
 
-    <!-- Right: Single clean Sign-In Card -->
-    <div class="md:col-span-5 surface p-6 md:p-7 rounded-2xl border border-gray-200 shadow-sm">
-      <h2 class="font-bold text-xl mb-1">Get started</h2>
-      <p class="text-sm text-gray-500 mb-5">Sign in with any email or Gmail to post or accept requests.</p>
-
-      <div id="authStepRequest" class="space-y-3.5">
-        <div>
-          <label class="block text-sm font-medium mb-1" for="authEmail">Email address</label>
-          <input id="authEmail" type="email" class="input" placeholder="you@gmail.com" autocomplete="email" required>
-        </div>
-        <div class="flex items-start gap-2">
-          <input id="authTerms" type="checkbox" class="mt-1">
-          <label for="authTerms" class="text-xs text-gray-600 leading-snug">
-            I agree to the <a href="/terms.html" class="text-orange-600 underline">Terms</a> &amp; <a href="/privacy.html" class="text-orange-600 underline">Privacy Policy</a> and confirm I will use RecordMate only for permitted record assistance.
-          </label>
-        </div>
-        <button id="btnRequestOtp" class="btn-primary">Continue</button>
-        <p id="authMsg" class="text-sm min-h-[1.2rem]"></p>
+    <!-- Right: Single clean Sign-In Card (Google + Email/Password) -->
+    <div class="md:col-span-5 surface p-6 md:p-7 rounded-2xl border border-gray-200 shadow-sm space-y-4">
+      <div>
+        <h2 class="font-bold text-xl">Get started</h2>
+        <p class="text-sm text-gray-500 mt-0.5">Sign in with Google or email to post or accept requests.</p>
       </div>
 
-      <div id="authStepVerify" class="hidden space-y-3.5">
-        <p class="text-xs text-gray-600">
-          Enter the 6-digit code for <strong id="showEmail" class="text-gray-900"></strong>
-        </p>
-        <div>
-          <label class="block text-sm font-medium mb-1" for="authOtp">6-digit code</label>
-          <input id="authOtp" type="text" inputmode="numeric" class="input font-mono tracking-widest text-center text-lg" maxlength="6" placeholder="000000" required>
-        </div>
-        <button id="btnVerifyOtp" class="btn-primary">Sign in</button>
-        <p id="authMsgVerify" class="text-sm min-h-[1.2rem]"></p>
-        <button id="btnResend" type="button" class="w-full text-xs text-orange-600 hover:underline font-medium py-1">
-          Use a different email
-        </button>
+      <div class="flex items-start gap-2">
+        <input id="authTerms" type="checkbox" class="mt-1" checked>
+        <label for="authTerms" class="text-xs text-gray-600 leading-snug">
+          I agree to the <a href="/terms.html" class="text-orange-600 underline">Terms</a> &amp; <a href="/privacy.html" class="text-orange-600 underline">Privacy Policy</a> and confirm I will use RecordMate only for permitted record assistance.
+        </label>
       </div>
+
+      <button id="btnGoogle" type="button" class="btn-google text-sm">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+
+      <div class="flex items-center gap-3 text-xs text-gray-400">
+        <div class="flex-1 h-px bg-gray-200"></div>
+        <span>or email &amp; password</span>
+        <div class="flex-1 h-px bg-gray-200"></div>
+      </div>
+
+      <div class="flex bg-gray-100 p-1 rounded-lg">
+        <button id="tabSignIn" type="button" class="mode-tab active">Sign in</button>
+        <button id="tabSignUp" type="button" class="mode-tab">Create account</button>
+      </div>
+
+      <form id="emailAuthForm" class="space-y-3">
+        <div id="nameField" class="hidden">
+          <label class="block text-xs font-medium text-gray-700 mb-1" for="authName">Your name</label>
+          <input id="authName" type="text" class="input text-sm" placeholder="e.g. Rahul" maxlength="50">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1" for="authEmail">Email</label>
+          <input id="authEmail" type="email" class="input text-sm" placeholder="you@gmail.com" autocomplete="email" required>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1" for="authPassword">Password</label>
+          <input id="authPassword" type="password" class="input text-sm" placeholder="Minimum 6 characters" minlength="6" autocomplete="current-password" required>
+        </div>
+        <button id="btnEmailSubmit" type="submit" class="btn-primary text-sm">Sign in</button>
+        <div class="flex justify-between items-center text-xs">
+          <button id="btnForgot" type="button" class="text-orange-600 hover:underline">Forgot password?</button>
+        </div>
+      </form>
+
+      <p id="authMsg" class="text-xs min-h-[1.2rem]"></p>
     </div>
   </div>
 </main>
@@ -120,112 +146,174 @@
 
 <script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
-<script>
-const el = (id) => document.getElementById(id);
-const showEmail = el('showEmail');
-const authEmail = el('authEmail');
-const authTerms = el('authTerms');
-const authOtp = el('authOtp');
-const btnRequestOtp = el('btnRequestOtp');
-const btnVerifyOtp = el('btnVerifyOtp');
-const btnResend = el('btnResend');
-const stepRequest = el('authStepRequest');
-const stepVerify = el('authStepVerify');
-const msg = el('authMsg');
-const msgVerify = el('authMsgVerify');
-let pendingEmail = '';
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile as fbUpdateProfile,
+  sendPasswordResetEmail,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
-function setMsg(target, text, type = 'error') {
-  target.textContent = text;
-  target.className = 'text-sm min-h-[1.2rem] ' + (type === 'success' ? 'text-green-700 font-medium' : 'text-red-600');
+const el = (id) => document.getElementById(id);
+const msg = el('authMsg');
+const authTerms = el('authTerms');
+const btnGoogle = el('btnGoogle');
+const btnEmailSubmit = el('btnEmailSubmit');
+const tabSignIn = el('tabSignIn');
+const tabSignUp = el('tabSignUp');
+const nameField = el('nameField');
+let isSignUp = false;
+
+function setMsg(text, type = 'error') {
+  msg.textContent = text;
+  msg.className = 'text-xs min-h-[1.2rem] ' + (type === 'success' ? 'text-green-700 font-medium' : 'text-red-600');
 }
 
-async function checkSession() {
+function friendlyError(err) {
+  const code = (err && err.code) || '';
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Incorrect email or password.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Account already exists — switch to Sign in.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password should be at least 6 characters.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Enter a valid email address.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Google sign-in was cancelled.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This domain needs to be added under Firebase Authentication → Authorized domains.';
+  }
+  return (err && err.message) || 'Sign-in failed. Please try again.';
+}
+
+function setMode(signUp) {
+  isSignUp = signUp;
+  tabSignIn.classList.toggle('active', !signUp);
+  tabSignUp.classList.toggle('active', signUp);
+  nameField.classList.toggle('hidden', !signUp);
+  btnEmailSubmit.textContent = signUp ? 'Create account' : 'Sign in';
+  el('authPassword').autocomplete = signUp ? 'new-password' : 'current-password';
+  setMsg('');
+}
+
+tabSignIn.onclick = () => setMode(false);
+tabSignUp.onclick = () => setMode(true);
+
+const fbApp = initializeApp(window.FIREBASE_CONFIG);
+const fbAuth = getAuth(fbApp);
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+async function exchangeAndRedirect(fbUser, customName = '') {
+  setMsg('Signing into RecordMate...', 'success');
+  const idToken = await fbUser.getIdToken();
+  const r = await firebaseLogin(idToken, customName || fbUser.displayName || '');
+  if (r && r.ok) {
+    window.location.href = '/dashboard.html';
+  } else {
+    setMsg((r && r.data && r.data.error) || 'Could not complete sign-in');
+  }
+}
+
+async function init() {
   try {
-    const user = await me();
-    if (user) {
+    const existing = await me();
+    if (existing) {
       window.location.href = '/dashboard.html';
+      return;
     }
   } catch {}
+
+  try {
+    const redir = await getRedirectResult(fbAuth);
+    if (redir && redir.user) {
+      await exchangeAndRedirect(redir.user);
+      return;
+    }
+  } catch (err) {
+    setMsg(friendlyError(err));
+  }
 }
 
-async function submitRequestOtp() {
-  const email = authEmail.value.trim().toLowerCase();
-  if (!email || !email.includes('@')) {
-    setMsg(msg, 'Enter a valid email address');
-    return;
-  }
+btnGoogle.onclick = async () => {
   if (!authTerms.checked) {
-    setMsg(msg, 'Please agree to the Terms & permitted use first');
+    setMsg('Please agree to the Terms & permitted use first.');
     return;
   }
-  btnRequestOtp.disabled = true;
-  btnRequestOtp.textContent = 'Please wait...';
-  showEmail.textContent = email;
-  pendingEmail = email;
+  btnGoogle.disabled = true;
+  setMsg('');
   try {
-    const r = await requestOtp(email);
-    if (r && r.ok) {
-      const dev = r.headers && r.headers.get('X-Dev-OTP');
-      setMsg(msg, dev ? `Pilot code: ${dev}` : 'Code sent. Check your inbox.', 'success');
-      if (dev) {
-        setMsg(msgVerify, `Pilot code: ${dev}`, 'success');
-      } else {
-        setMsg(msgVerify, '');
+    const cred = await signInWithPopup(fbAuth, googleProvider);
+    await exchangeAndRedirect(cred.user);
+  } catch (err) {
+    if (err && err.code === 'auth/popup-blocked') {
+      await signInWithRedirect(fbAuth, googleProvider);
+      return;
+    }
+    setMsg(friendlyError(err));
+  } finally {
+    btnGoogle.disabled = false;
+  }
+};
+
+el('emailAuthForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!authTerms.checked) {
+    setMsg('Please agree to the Terms & permitted use first.');
+    return;
+  }
+  const email = el('authEmail').value.trim();
+  const password = el('authPassword').value;
+  const name = el('authName').value.trim();
+  if (!email || !password) return;
+
+  btnEmailSubmit.disabled = true;
+  setMsg('');
+  try {
+    if (isSignUp) {
+      const cred = await createUserWithEmailAndPassword(fbAuth, email, password);
+      if (name) {
+        await fbUpdateProfile(cred.user, { displayName: name });
       }
-      stepRequest.classList.add('hidden');
-      stepVerify.classList.remove('hidden');
-      authOtp.focus();
+      await exchangeAndRedirect(cred.user, name);
     } else {
-      setMsg(msg, (r && r.data && r.data.error) || 'Could not send code');
+      const cred = await signInWithEmailAndPassword(fbAuth, email, password);
+      await exchangeAndRedirect(cred.user);
     }
-  } catch {
-    setMsg(msg, 'Network error contacting API server');
+  } catch (err) {
+    setMsg(friendlyError(err));
   } finally {
-    btnRequestOtp.disabled = false;
-    btnRequestOtp.textContent = 'Continue';
+    btnEmailSubmit.disabled = false;
   }
-}
+};
 
-async function submitVerifyOtp() {
-  const otp = authOtp.value.trim();
-  if (!otp) {
-    setMsg(msgVerify, 'Enter the 6-digit code');
+el('btnForgot').onclick = async () => {
+  const email = el('authEmail').value.trim();
+  if (!email) {
+    setMsg('Enter your email above first, then click Forgot password.');
     return;
   }
-  btnVerifyOtp.disabled = true;
-  btnVerifyOtp.textContent = 'Signing in...';
   try {
-    const r = await verifyOtp(pendingEmail, otp);
-    if (r && r.ok) {
-      window.location.href = '/dashboard.html';
-    } else {
-      setMsg(msgVerify, (r && r.data && r.data.error) || 'Invalid code');
-    }
-  } catch {
-    setMsg(msgVerify, 'Network error signing in');
-  } finally {
-    btnVerifyOtp.disabled = false;
-    btnVerifyOtp.textContent = 'Sign in';
+    await sendPasswordResetEmail(fbAuth, email);
+    setMsg('Password reset link sent to your email.', 'success');
+  } catch (err) {
+    setMsg(friendlyError(err));
   }
-}
+};
 
-btnRequestOtp.addEventListener('click', submitRequestOtp);
-authEmail.addEventListener('keypress', (e) => {
-  if (e.key === 'Enter') submitRequestOtp();
-});
-btnVerifyOtp.addEventListener('click', submitVerifyOtp);
-authOtp.addEventListener('keypress', (e) => {
-  if (e.key === 'Enter') submitVerifyOtp();
-});
-btnResend.addEventListener('click', () => {
-  stepRequest.classList.remove('hidden');
-  stepVerify.classList.add('hidden');
-  authOtp.value = '';
-  setMsg(msgVerify, '');
-});
-
-checkSession();
+init();
 </script>
 </body>
 </html>

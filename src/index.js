@@ -24,6 +24,7 @@ import {
   releaseHoldToWorker,
   triggerRefund,
 } from './lib/payments.js';
+import { verifyFirebaseIdToken } from './lib/firebase.js';
 
 function now() {
   return Date.now();
@@ -214,6 +215,60 @@ async function handleRequestOtp(request, env) {
   return json({ accepted: true, message: 'OTP sent' }, 200, headers);
 }
 
+async function issueSessionResponse(request, env, user) {
+  if (!env.JWT_SECRET) {
+    return err('Server JWT secret not configured', 500);
+  }
+  const token = await signJwt(
+    { sub: user.id, role: user.role, exp: Math.floor(now() / 1000) + 7 * 24 * 60 * 60 },
+    env.JWT_SECRET
+  );
+  return json(
+    {
+      ok: true,
+      user: {
+        id: user.id,
+        display_name: user.display_name,
+        role: user.role,
+        campus_name: user.campus_name || '',
+        payout_upi: user.payout_upi || '',
+      },
+    },
+    200,
+    { 'Set-Cookie': setSessionCookie(token, cookieOptions(request, env)) }
+  );
+}
+
+async function handleFirebaseAuth(request, env) {
+  const rl = rateLimit(`fb:${clientIp(request)}`, 20, 60000);
+  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+
+  const body = await readJson(request);
+  const idToken = body && body.id_token ? String(body.id_token).trim() : '';
+  if (!idToken) return err('Firebase id_token required', 400);
+
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!projectId) return err('Firebase project not configured', 500);
+
+  let verified;
+  try {
+    verified = await verifyFirebaseIdToken(idToken, projectId, {
+      jwks: env.__FIREBASE_JWKS || null,
+    });
+  } catch (e) {
+    console.error('Firebase verification error:', e);
+    return err('Unable to verify Firebase sign-in', 502);
+  }
+  if (!verified) return err('Invalid or expired Firebase sign-in token', 401);
+
+  const customName = body && body.display_name ? String(body.display_name).trim().slice(0, 50) : '';
+  const displayName = verified.name || customName || verified.email.split('@')[0];
+  const user = await upsertUser(env, verified.email, displayName, 'USER');
+  if (user.is_blocked) return err('Account is blocked', 403);
+
+  return issueSessionResponse(request, env, user);
+}
+
 async function handleVerifyOtp(request, env) {
   const rl = authRateLimit(request);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
@@ -246,21 +301,7 @@ async function handleVerifyOtp(request, env) {
   }
   await env.DB.prepare('DELETE FROM auth_otps WHERE email = ?').bind(email).run();
 
-  if (!env.JWT_SECRET) {
-    return err('Server JWT secret not configured', 500);
-  }
-  const token = await signJwt(
-    { sub: user.id, role: user.role, exp: Math.floor(now() / 1000) + 7 * 24 * 60 * 60 },
-    env.JWT_SECRET
-  );
-  return json(
-    {
-      ok: true,
-      user: { id: user.id, display_name: user.display_name, role: user.role },
-    },
-    200,
-    { 'Set-Cookie': setSessionCookie(token, cookieOptions(request, env)) }
-  );
+  return issueSessionResponse(request, env, user);
 }
 
 async function handleLogout(request, env) {
@@ -921,6 +962,7 @@ async function handleApi(request, env, url, user) {
     return handleHealth(env);
   }
   if (resource === 'auth' && seg.length === 2) {
+    if (seg[1] === 'firebase' && method === 'POST') return handleFirebaseAuth(request, env);
     if (seg[1] === 'request-otp' && method === 'POST') return handleRequestOtp(request, env);
     if (seg[1] === 'verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
   }
@@ -1023,6 +1065,7 @@ export default {
       try {
         const isPublic =
           url.pathname === '/api/health' ||
+          url.pathname === '/api/auth/firebase' ||
           url.pathname === '/api/auth/request-otp' ||
           url.pathname === '/api/auth/verify-otp' ||
           url.pathname === '/api/webhooks/razorpay';
