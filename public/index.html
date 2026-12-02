@@ -27,11 +27,9 @@
     <a href="/" class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
     </a>
-    <div class="flex gap-5 text-sm font-medium text-gray-600">
-      <a href="#how" class="hover:text-orange-500">How it works</a>
-      <a href="/about.html" class="hover:text-orange-500">Services</a>
-      <a href="/contact.html" class="hover:text-orange-500">Support</a>
-    </div>
+    <a href="#auth-card" id="navSignInBtn" class="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-lg">
+      Sign in
+    </a>
   </div>
 </nav>
 
@@ -73,7 +71,7 @@
     </div>
 
     <!-- Right: Single clean Sign-In Card (Google + Email/Password) -->
-    <div class="md:col-span-5 surface p-6 md:p-7 rounded-2xl border border-gray-200 shadow-sm space-y-4">
+    <div id="auth-card" class="md:col-span-5 surface p-6 md:p-7 rounded-2xl border border-gray-200 shadow-sm space-y-4">
       <div>
         <h2 class="font-bold text-xl">Get started</h2>
         <p class="text-sm text-gray-500 mt-0.5">Sign in with Google or email to post or accept requests.</p>
@@ -135,11 +133,12 @@
   <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
     <div>&copy; 2026 RecordMate &bull; Permitted Campus Record Assistance</div>
     <div class="flex flex-wrap justify-center gap-4">
-      <a href="/about.html" class="hover:text-orange-600">About</a>
+      <a href="#how" class="hover:text-orange-600">How it works</a>
+      <a href="/about.html" class="hover:text-orange-600">Services</a>
       <a href="/terms.html" class="hover:text-orange-600">Terms</a>
       <a href="/privacy.html" class="hover:text-orange-600">Privacy</a>
       <a href="/refunds.html" class="hover:text-orange-600">Refunds</a>
-      <a href="/contact.html" class="hover:text-orange-600">Contact</a>
+      <a href="/contact.html" class="hover:text-orange-600">Support</a>
     </div>
   </div>
 </footer>
@@ -150,6 +149,8 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
   getAuth,
+  setPersistence,
+  browserLocalPersistence,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
@@ -213,6 +214,7 @@ tabSignUp.onclick = () => setMode(true);
 
 const fbApp = initializeApp(window.FIREBASE_CONFIG);
 const fbAuth = getAuth(fbApp);
+setPersistence(fbAuth, browserLocalPersistence).catch(() => {});
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

@@ -220,7 +220,7 @@ async function issueSessionResponse(request, env, user) {
     return err('Server JWT secret not configured', 500);
   }
   const token = await signJwt(
-    { sub: user.id, role: user.role, exp: Math.floor(now() / 1000) + 7 * 24 * 60 * 60 },
+    { sub: user.id, role: user.role, exp: Math.floor(now() / 1000) + 30 * 24 * 60 * 60 },
     env.JWT_SECRET
   );
   return json(

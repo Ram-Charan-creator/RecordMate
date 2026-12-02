@@ -92,7 +92,7 @@ export function cookieOptions(request, env) {
 
 export function setSessionCookie(token, opts = {}) {
   const { isHttps = true, domain = '' } = typeof opts === 'boolean' ? { isHttps: opts } : opts;
-  const parts = [`rm_sess=${token}`, 'HttpOnly', 'Path=/', 'Max-Age=604800'];
+  const parts = [`rm_sess=${token}`, 'HttpOnly', 'Path=/', 'Max-Age=2592000'];
   if (domain) {
     parts.push(`Domain=${domain}`);
     parts.push('SameSite=Lax');

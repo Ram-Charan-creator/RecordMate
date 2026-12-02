@@ -1,5 +1,11 @@
 {
   "version": 2,
   "buildCommand": null,
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/__/auth/:path*",
+      "destination": "https://proofly-ee1bd.firebaseapp.com/__/auth/:path*"
+    }
+  ]
 }

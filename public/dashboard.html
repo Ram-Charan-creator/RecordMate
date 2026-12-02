@@ -165,9 +165,12 @@
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="profUpi">Worker Payout UPI ID (private)</label>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-xs font-medium text-gray-600" for="profUpi">Worker Payout UPI ID (private)</label>
+          <span id="profUpiBadge" class="text-[11px] font-semibold"></span>
+        </div>
         <input id="profUpi" type="text" class="input" maxlength="80" placeholder="yourname@oksbi">
-        <p class="text-[11px] text-gray-400 mt-1">Never shared publicly. Used for settling your completed worker earnings.</p>
+        <p class="text-[11px] text-gray-400 mt-1">Never shared publicly. Add your UPI ID so your completed worker payouts can settle.</p>
       </div>
 
       <button id="profSave" type="submit" class="btn-primary w-full text-sm">Save settings</button>
@@ -375,6 +378,16 @@ function fillProfileForm() {
   el('profDisplayName').value = currentUser.display_name || '';
   el('profCampus').value = currentUser.campus_name || '';
   el('profUpi').value = currentUser.payout_upi || '';
+  const upiBadge = el('profUpiBadge');
+  if (upiBadge) {
+    if (currentUser.payout_upi) {
+      upiBadge.textContent = 'Saved';
+      upiBadge.className = 'text-[11px] font-semibold text-green-700';
+    } else {
+      upiBadge.textContent = 'Add UPI ID for payouts';
+      upiBadge.className = 'text-[11px] font-semibold text-orange-600';
+    }
+  }
 }
 
 window.switchNav = (tab) => {
