@@ -173,8 +173,9 @@ export const HANDOVER_SPOTS = ['MAIN_GATE', 'LIBRARY', 'CANTEEN', 'DEPT_LOBBY'];
 export const ROLES = ['USER', 'ADMIN'];
 
 export function computePlatformFee(amountInr) {
-  // 12% platform fee computed strictly server-side (₹500 -> ₹60)
-  return Math.max(1, Math.round(amountInr * 0.12));
+  // 12% platform fee, minimum ₹20 (capped below amountInr for very small orders)
+  const pct = Math.round(amountInr * 0.12);
+  return Math.min(Math.max(1, amountInr - 1), Math.max(20, pct));
 }
 
 export function isOrderParticipant(user, order) {

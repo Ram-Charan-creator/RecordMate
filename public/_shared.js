@@ -44,6 +44,15 @@ async function me() {
   return r && r.ok && r.data ? r.data.user : null;
 }
 
+// ---------- Profile & Wallet ----------
+async function updateProfile(profile) {
+  return api('/api/profile', { method: 'POST', body: profile });
+}
+async function getWallet() {
+  const r = await api('/api/wallet');
+  return r && r.ok && r.data ? r.data : null;
+}
+
 // ---------- Orders ----------
 async function listOrders(scope) {
   const r = await api(`/api/orders${scope === 'mine' ? '?scope=mine' : ''}`);

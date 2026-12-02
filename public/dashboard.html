@@ -2,72 +2,216 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashboard &mdash; RecordMate</title>
+<title>Workspace &mdash; RecordMate</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   body{font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#FFFFFF;color:#111827}
   .brand{color:#F97316}
-  .btn-primary{background:#F97316;color:#fff;border-radius:.5rem;padding:.55rem 1rem;font-weight:600;}
+  .btn-primary{background:#F97316;color:#fff;border-radius:.625rem;padding:.55rem 1rem;font-weight:600;}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
   .surface{background:#F9FAFB}
   .card{border:1px solid #e5e7eb;background:#fff;border-radius:.75rem;padding:1rem;}
-  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.55rem .85rem;width:100%;outline:none;}
+  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.625rem;padding:.55rem .85rem;width:100%;outline:none;}
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40;}
   .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:440px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
-  .tab{border-bottom:2px solid transparent;padding-bottom:.5rem;font-weight:600;color:#6b7280;}
-  .tab.active{color:#F97316;border-bottom-color:#F97316;}
+  .chip{border:1px solid #e5e7eb;background:#fff;color:#4b5563;border-radius:999px;padding:.35rem .85rem;font-size:.75rem;font-weight:600;white-space:nowrap;}
+  .chip.active{background:#F97316;color:#fff;border-color:#F97316;}
+  .nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;flex:1;padding:.5rem .25rem;font-size:.7rem;font-weight:600;color:#6b7280;}
+  .nav-btn.active{color:#F97316;}
   .hidden{display:none;}
 </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="min-h-screen flex flex-col pb-24">
 
+<!-- Top Header -->
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-30">
-  <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
     <a href="/dashboard.html" class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
     </a>
-    <div class="flex items-center gap-3">
-      <a id="navAdmin" href="/admin.html" class="hidden text-sm font-medium text-gray-600 hover:text-orange-600">Admin Desk</a>
-      <span id="dashUser" class="text-sm text-gray-600 hidden"></span>
-      <button id="btnPostRequest" class="btn-primary text-sm hidden">Post Request</button>
-      <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
+    <div class="flex items-center gap-2.5">
+      <a id="navAdmin" href="/admin.html" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-700 hover:border-orange-400">Admin</a>
+      <button id="btnPostRequest" class="btn-primary text-xs sm:text-sm hidden">+ Post Request</button>
     </div>
   </div>
 </nav>
 
-<main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8">
-  <h2 class="text-xl font-bold text-gray-900 mb-6">Workspace</h2>
-
-  <div class="flex gap-2 mb-4 border-b border-gray-200 pb-2">
-    <button id="tabBrowse" class="tab active px-3" onclick="switchTab('browse')">Available Requests</button>
-    <button id="tabMine" class="tab px-3" onclick="switchTab('mine')">My Orders</button>
-  </div>
-
-  <section id="viewBrowse" class="space-y-3">
-    <div class="flex justify-between items-center mb-2">
-      <span class="text-sm font-semibold text-gray-700">Open requests</span>
-      <span id="browseCount" class="text-xs text-gray-500"></span>
+<main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+  <!-- HOME TAB -->
+  <section id="viewHome" class="space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <h1 class="text-xl font-bold text-gray-900">Available Requests</h1>
+        <p class="text-xs text-gray-500">Accept a permitted record request and earn after handover OTP.</p>
+      </div>
+      <span id="homeCount" class="text-xs font-medium text-gray-500"></span>
     </div>
-    <div id="browseList" class="space-y-2">
+
+    <div class="flex gap-2 overflow-x-auto pb-1" id="catFilters">
+      <button type="button" class="chip active" data-cat="ALL">All</button>
+      <button type="button" class="chip" data-cat="FORMATTING">Formatting</button>
+      <button type="button" class="chip" data-cat="DIAGRAMS">Diagrams</button>
+      <button type="button" class="chip" data-cat="TRANSCRIPTION">Transcription</button>
+      <button type="button" class="chip" data-cat="NOTES">Notes</button>
+    </div>
+
+    <div id="homeList" class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <p class="text-sm text-gray-500">Loading requests...</p>
     </div>
-    <div id="browseEmpty" class="hidden text-center py-8 text-sm text-gray-500">No open requests right now.</div>
+    <div id="homeEmpty" class="hidden surface border border-gray-200 rounded-xl text-center py-10 px-4">
+      <p class="text-sm font-medium text-gray-700 mb-1">No open requests right now</p>
+      <p class="text-xs text-gray-500 mb-4">Post your own request or check back shortly.</p>
+      <button type="button" onclick="openCreateModal()" class="btn-primary text-sm">+ Post Request</button>
+    </div>
   </section>
 
-  <section id="viewMine" class="hidden space-y-3">
-    <div class="flex justify-between items-center mb-2">
-      <span class="text-sm font-semibold text-gray-700">My orders</span>
-      <span id="mineCount" class="text-xs text-gray-500"></span>
+  <!-- ORDERS TAB -->
+  <section id="viewOrders" class="hidden space-y-4">
+    <div class="flex justify-between items-center">
+      <div>
+        <h1 class="text-xl font-bold text-gray-900">My Orders</h1>
+        <p class="text-xs text-gray-500">Requests you posted or accepted.</p>
+      </div>
+      <span id="ordersCount" class="text-xs font-medium text-gray-500"></span>
     </div>
-    <div id="mineList" class="space-y-2">
+
+    <div id="ordersList" class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <p class="text-sm text-gray-500">Loading orders...</p>
     </div>
-    <div id="mineEmpty" class="hidden text-center py-8 text-sm text-gray-500">No orders yet.</div>
+    <div id="ordersEmpty" class="hidden surface border border-gray-200 rounded-xl text-center py-10 px-4 text-sm text-gray-500">
+      No orders yet.
+    </div>
+  </section>
+
+  <!-- WALLET TAB -->
+  <section id="viewWallet" class="hidden space-y-5">
+    <div>
+      <h1 class="text-xl font-bold text-gray-900">Wallet &amp; Payouts</h1>
+      <p class="text-xs text-gray-500">Order holds, earnings, and settlement history (12% platform fee, min ₹20).</p>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="card surface">
+        <div class="text-xs text-gray-500 mb-1">Pending Payouts</div>
+        <div id="walPending" class="text-xl font-bold text-orange-600">₹0</div>
+        <div class="text-[11px] text-gray-400 mt-1">Held until handover OTP</div>
+      </div>
+      <div class="card surface">
+        <div class="text-xs text-gray-500 mb-1">Total Earned</div>
+        <div id="walEarned" class="text-xl font-bold text-green-700">₹0</div>
+        <div class="text-[11px] text-gray-400 mt-1">Completed worker orders</div>
+      </div>
+      <div class="card surface">
+        <div class="text-xs text-gray-500 mb-1">In Order Hold</div>
+        <div id="walHold" class="text-xl font-bold text-gray-900">₹0</div>
+        <div class="text-[11px] text-gray-400 mt-1">Your active paid orders</div>
+      </div>
+      <div class="card surface">
+        <div class="text-xs text-gray-500 mb-1">Total Spent</div>
+        <div id="walSpent" class="text-xl font-bold text-gray-900">₹0</div>
+        <div class="text-[11px] text-gray-400 mt-1">Completed customer orders</div>
+      </div>
+    </div>
+
+    <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-orange-900">
+      <div>
+        <strong>How payouts work:</strong> Payments stay safely held per order and settle after the customer's 6-digit handover OTP is confirmed.
+        <span id="walUpiStatus" class="block mt-1 font-medium"></span>
+      </div>
+      <button type="button" onclick="switchNav('profile')" class="bg-white border border-orange-300 text-orange-700 font-semibold px-3 py-1.5 rounded-lg shrink-0 hover:bg-orange-100">
+        Payout settings
+      </button>
+    </div>
+
+    <div>
+      <h2 class="text-sm font-semibold text-gray-800 mb-2">Recent Activity</h2>
+      <div id="walTxList" class="space-y-2">
+        <p class="text-sm text-gray-500">Loading activity...</p>
+      </div>
+      <div id="walTxEmpty" class="hidden surface border border-gray-200 rounded-xl text-center py-8 text-sm text-gray-500">
+        No paid transactions yet.
+      </div>
+    </div>
+  </section>
+
+  <!-- PROFILE TAB -->
+  <section id="viewProfile" class="hidden max-w-xl mx-auto space-y-5">
+    <div>
+      <h1 class="text-xl font-bold text-gray-900">Profile &amp; Settings</h1>
+      <p class="text-xs text-gray-500">Manage your public display name and private payout details.</p>
+    </div>
+
+    <form id="profileForm" class="card space-y-4">
+      <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+        <div>
+          <div id="profNameHeading" class="font-bold text-gray-900">--</div>
+          <div id="profRoleBadge" class="text-xs text-gray-500">Member</div>
+        </div>
+        <span class="badge bg-orange-100 text-orange-800">Active</span>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="profDisplayName">Display name</label>
+        <input id="profDisplayName" type="text" class="input" minlength="2" maxlength="50" required>
+        <p class="text-[11px] text-gray-400 mt-1">Shown to order participants instead of your email.</p>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="profCampus">Campus / College (optional)</label>
+        <input id="profCampus" type="text" class="input" maxlength="80" placeholder="e.g. Main Engineering Campus">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="profUpi">Worker Payout UPI ID (private)</label>
+        <input id="profUpi" type="text" class="input" maxlength="80" placeholder="yourname@oksbi">
+        <p class="text-[11px] text-gray-400 mt-1">Never shared publicly. Used for settling your completed worker earnings.</p>
+      </div>
+
+      <button id="profSave" type="submit" class="btn-primary w-full text-sm">Save settings</button>
+      <p id="profMsg" class="text-xs min-h-[1.2rem]"></p>
+    </form>
+
+    <div class="card space-y-2 text-sm">
+      <div class="font-semibold text-gray-800 mb-1">Help &amp; Policies</div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <a href="/about.html" class="p-2.5 surface rounded-lg border border-gray-200 hover:border-orange-300">About &amp; Services</a>
+        <a href="/terms.html" class="p-2.5 surface rounded-lg border border-gray-200 hover:border-orange-300">Terms &amp; Integrity</a>
+        <a href="/privacy.html" class="p-2.5 surface rounded-lg border border-gray-200 hover:border-orange-300">Privacy Policy</a>
+        <a href="/refunds.html" class="p-2.5 surface rounded-lg border border-gray-200 hover:border-orange-300">Refund Policy</a>
+        <a href="/contact.html" class="p-2.5 surface rounded-lg border border-gray-200 hover:border-orange-300 col-span-2">Contact &amp; Support</a>
+      </div>
+    </div>
+
+    <button id="btnLogout" type="button" class="w-full border border-red-200 text-red-700 font-semibold rounded-xl py-2.5 text-sm hover:bg-red-50">
+      Sign out
+    </button>
   </section>
 </main>
+
+<!-- Responsive Bottom Navigation Bar -->
+<nav class="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-gray-200">
+  <div class="max-w-lg mx-auto flex items-center justify-around px-2 py-1">
+    <button type="button" id="navHome" class="nav-btn active" onclick="switchNav('home')">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      <span>Home</span>
+    </button>
+    <button type="button" id="navOrders" class="nav-btn" onclick="switchNav('orders')">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2"/></svg>
+      <span>Orders</span>
+    </button>
+    <button type="button" id="navWallet" class="nav-btn" onclick="switchNav('wallet')">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm14 4h4v2h-4a1 1 0 1 1 0-2z"/></svg>
+      <span>Wallet</span>
+    </button>
+    <button type="button" id="navProfile" class="nav-btn" onclick="switchNav('profile')">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21a8 8 0 0 1 16 0"/></svg>
+      <span>Profile</span>
+    </button>
+  </div>
+</nav>
 
 <!-- Create Request Modal -->
 <div id="createModalOverlay" class="overlay hidden" onclick="closeCreateModal()"></div>
@@ -93,8 +237,9 @@
       <textarea id="crDesc" class="input" rows="3" placeholder="What do you need help with?" required></textarea>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1" for="crAmount">Amount (₹)</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crAmount">Price (₹)</label>
       <input id="crAmount" type="number" class="input" placeholder="500" min="10" step="1" required>
+      <p id="crFeePreview" class="text-[11px] text-gray-500 mt-1">12% platform fee (min ₹20) applies when paid.</p>
     </div>
     <div>
       <label class="block text-xs font-medium text-gray-600 mb-1" for="crDeadline">Deadline</label>
@@ -126,7 +271,9 @@
 <script>
 const el = (id) => document.getElementById(id);
 let currentUser = null;
-let currentTab = 'browse';
+let currentNav = 'home';
+let selectedCategory = 'ALL';
+let cachedOpenOrders = [];
 
 function defaultDeadlineLocal() {
   const dt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -140,8 +287,6 @@ async function init() {
     window.location.href = '/';
     return;
   }
-  el('dashUser').textContent = currentUser.display_name;
-  el('dashUser').classList.remove('hidden');
   el('btnPostRequest').classList.remove('hidden');
   el('btnPostRequest').onclick = openCreateModal;
   el('btnLogout').onclick = logout;
@@ -150,7 +295,49 @@ async function init() {
   }
 
   el('crDeadline').value = defaultDeadlineLocal();
-  await Promise.all([loadBrowse(), loadMine()]);
+  el('crAmount').addEventListener('input', () => {
+    const val = Number(el('crAmount').value || 0);
+    if (val >= 10) {
+      const fee = Math.min(Math.max(1, val - 1), Math.max(20, Math.round(val * 0.12)));
+      el('crFeePreview').textContent = `Worker receives ${money(val - fee)} • Platform fee ${money(fee)} (12%, min ₹20)`;
+    } else {
+      el('crFeePreview').textContent = '12% platform fee (min ₹20) applies when paid.';
+    }
+  });
+
+  document.querySelectorAll('#catFilters .chip').forEach((btn) => {
+    btn.onclick = () => {
+      selectedCategory = btn.dataset.cat;
+      document.querySelectorAll('#catFilters .chip').forEach((c) => c.classList.toggle('active', c === btn));
+      renderHomeOrders();
+    };
+  });
+
+  fillProfileForm();
+
+  el('profileForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = el('profSave');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    el('profMsg').textContent = '';
+    const r = await updateProfile({
+      display_name: el('profDisplayName').value.trim(),
+      campus_name: el('profCampus').value.trim(),
+      payout_upi: el('profUpi').value.trim(),
+    });
+    btn.disabled = false;
+    btn.textContent = 'Save settings';
+    if (r && r.ok && r.data && r.data.user) {
+      currentUser = r.data.user;
+      fillProfileForm();
+      el('profMsg').className = 'text-xs text-green-700 font-medium min-h-[1.2rem]';
+      el('profMsg').textContent = 'Settings saved.';
+    } else {
+      el('profMsg').className = 'text-xs text-red-600 min-h-[1.2rem]';
+      el('profMsg').textContent = (r && r.data && r.data.error) || 'Failed to save settings';
+    }
+  };
 
   el('createForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -169,76 +356,101 @@ async function init() {
     const r = await createOrder(order);
     btn.disabled = false;
     btn.textContent = 'Create request';
-    if (r && r.ok) {
+    if (r && r.ok && r.data && r.data.order) {
       closeCreateModal();
-      switchTab('mine');
-      await Promise.all([loadBrowse(), loadMine()]);
+      switchNav('orders');
+      await Promise.all([loadHome(), loadOrders()]);
     } else {
       el('crMsg').textContent = (r && r.data && r.data.error) || 'Failed to create request';
     }
   };
+
+  await Promise.all([loadHome(), loadOrders()]);
 }
 
-window.switchTab = (t) => {
-  currentTab = t;
-  el('tabBrowse').classList.toggle('active', t === 'browse');
-  el('tabMine').classList.toggle('active', t === 'mine');
-  el('viewBrowse').classList.toggle('hidden', t !== 'browse');
-  el('viewMine').classList.toggle('hidden', t !== 'mine');
-  if (t === 'browse') loadBrowse();
-  else loadMine();
+function fillProfileForm() {
+  if (!currentUser) return;
+  el('profNameHeading').textContent = currentUser.display_name || 'Student';
+  el('profRoleBadge').textContent = currentUser.role === 'ADMIN' ? 'Administrator' : 'Student Member';
+  el('profDisplayName').value = currentUser.display_name || '';
+  el('profCampus').value = currentUser.campus_name || '';
+  el('profUpi').value = currentUser.payout_upi || '';
+}
+
+window.switchNav = (tab) => {
+  currentNav = tab;
+  const views = { home: 'viewHome', orders: 'viewOrders', wallet: 'viewWallet', profile: 'viewProfile' };
+  const navs = { home: 'navHome', orders: 'navOrders', wallet: 'navWallet', profile: 'navProfile' };
+  for (const k of Object.keys(views)) {
+    el(views[k]).classList.toggle('hidden', k !== tab);
+    el(navs[k]).classList.toggle('active', k === tab);
+  }
+  if (tab === 'home') loadHome();
+  else if (tab === 'orders') loadOrders();
+  else if (tab === 'wallet') loadWallet();
+  else if (tab === 'profile') fillProfileForm();
 };
 
-async function loadBrowse() {
-  const list = el('browseList');
-  const cnt = el('browseCount');
-  const orders = await listOrders();
-  cnt.textContent = orders.length + ' open';
+async function loadHome() {
+  cachedOpenOrders = await listOrders();
+  renderHomeOrders();
+}
+
+function renderHomeOrders() {
+  const list = el('homeList');
+  const cnt = el('homeCount');
+  const filtered =
+    selectedCategory === 'ALL'
+      ? cachedOpenOrders
+      : cachedOpenOrders.filter((o) => o.category === selectedCategory);
+  cnt.textContent = filtered.length + ' open';
   list.innerHTML = '';
-  if (!orders.length) {
-    el('browseEmpty').classList.remove('hidden');
+  if (!filtered.length) {
+    el('homeEmpty').classList.remove('hidden');
     return;
   }
-  el('browseEmpty').classList.add('hidden');
-  for (const o of orders) {
+  el('homeEmpty').classList.add('hidden');
+  for (const o of filtered) {
     const card = document.createElement('div');
-    card.className = 'card surface';
+    card.className = 'card surface flex flex-col justify-between';
     card.innerHTML = `
-      <div class="flex justify-between items-start gap-4">
+      <div class="flex justify-between items-start gap-3">
         <div>
-          <div class="flex gap-2 items-center mb-1">
-            <span class="badge text-gray-600 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
+          <div class="flex gap-2 items-center mb-1.5">
+            <span class="badge text-gray-700 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
             <span class="text-xs text-gray-500">${escapeHtml(spotLabel(o.handover_spot))}</span>
           </div>
           <div class="font-semibold text-gray-900">${escapeHtml(o.title)}</div>
-          <div class="text-sm text-gray-600 mt-1">${escapeHtml(o.description)}</div>
+          <div class="text-sm text-gray-600 mt-1 line-clamp-2">${escapeHtml(o.description)}</div>
         </div>
         <div class="text-right shrink-0">
-          <div class="font-bold text-gray-900">${money(o.amount_inr)}</div>
-          <div class="text-xs text-gray-500">due ${relativeTime(o.deadline_at)}</div>
+          <div class="font-bold text-gray-900 text-base">${money(o.amount_inr)}</div>
+          <div class="text-[11px] text-gray-500">due ${relativeTime(o.deadline_at)}</div>
         </div>
       </div>
-      <div class="mt-3">
-        ${currentUser.role === 'ADMIN'
-          ? '<span class="text-xs text-gray-500">Admin accounts cannot accept orders</span>'
-          : `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2">Accept request</button>`}
+      <div class="mt-3 pt-2 border-t border-gray-100">
+        ${
+          currentUser.role === 'ADMIN'
+            ? '<span class="text-xs text-gray-500">Admin accounts cannot accept orders</span>'
+            : `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept request</button>`
+        }
       </div>
     `;
     list.appendChild(card);
   }
 }
 
-async function loadMine() {
-  const list = el('mineList');
-  const cnt = el('mineCount');
+async function loadOrders() {
+  const list = el('ordersList');
+  const cnt = el('ordersCount');
   const orders = await listOrders('mine');
   cnt.textContent = orders.length + ' orders';
   list.innerHTML = '';
   if (!orders.length) {
-    el('mineEmpty').classList.remove('hidden');
+    el('ordersEmpty').classList.remove('hidden');
     return;
   }
-  el('mineEmpty').classList.add('hidden');
+  el('ordersEmpty').classList.add('hidden');
   for (const o of orders) {
     const meIsCustomer = o.customer_id === currentUser.id;
     const card = document.createElement('div');
@@ -247,7 +459,7 @@ async function loadMine() {
     if (o.status === 'OPEN' && !meIsCustomer) {
       actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
     } else if (o.status === 'ACCEPTED' && meIsCustomer) {
-      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay &amp; manage order</a>`;
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay &amp; lock order</a>`;
     } else if (['PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Open order room</a>`;
     } else {
@@ -259,9 +471,9 @@ async function loadMine() {
       ? '<span class="badge text-indigo-700 bg-indigo-100 text-[10px]">You (worker)</span>'
       : '';
     card.innerHTML = `
-      <div class="flex justify-between items-start mb-1">
+      <div class="flex justify-between items-start mb-1.5">
         <div class="flex gap-2 items-center">
-          <span class="badge text-gray-600 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
+          <span class="badge text-gray-700 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
           ${roleBadge}
         </div>
         <span class="badge ${statusBadge(o.status)}">${escapeHtml(o.status.replace(/_/g, ' '))}</span>
@@ -271,9 +483,48 @@ async function loadMine() {
         <div>${money(o.amount_inr)} &bull; due ${relativeTime(o.deadline_at)}</div>
         <div>${relativeTime(o.created_at)}</div>
       </div>
-      <div class="mt-2">${actions}</div>
+      <div class="mt-3">${actions}</div>
     `;
     list.appendChild(card);
+  }
+}
+
+async function loadWallet() {
+  const data = await getWallet();
+  if (!data) return;
+  const s = data.summary || {};
+  el('walPending').textContent = money(s.pending_payout_inr);
+  el('walEarned').textContent = money(s.total_earned_inr);
+  el('walHold').textContent = money(s.active_hold_inr);
+  el('walSpent').textContent = money(s.total_spent_inr);
+  el('walUpiStatus').textContent = s.payout_upi
+    ? `Saved payout UPI: ${s.payout_upi}`
+    : 'Tip: Add your UPI ID under Profile so payouts can settle smoothly.';
+
+  const list = el('walTxList');
+  list.innerHTML = '';
+  const txs = data.transactions || [];
+  if (!txs.length) {
+    el('walTxEmpty').classList.remove('hidden');
+    return;
+  }
+  el('walTxEmpty').classList.add('hidden');
+  for (const t of txs) {
+    const row = document.createElement('a');
+    row.href = `order.html?id=${encodeURIComponent(t.id)}`;
+    row.className = 'card surface flex items-center justify-between gap-3 hover:border-orange-300';
+    const isIn = t.direction === 'IN';
+    row.innerHTML = `
+      <div>
+        <div class="font-semibold text-sm text-gray-900">${escapeHtml(t.title)}</div>
+        <div class="text-xs text-gray-500">${escapeHtml(t.status.replace(/_/g, ' '))} &bull; ${relativeTime(t.updated_at)}</div>
+      </div>
+      <div class="text-right shrink-0">
+        <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : '-'}${money(t.net_inr)}</div>
+        <div class="text-[11px] text-gray-400">${isIn ? `After ${money(t.fee_inr)} fee` : 'Order payment'}</div>
+      </div>
+    `;
+    list.appendChild(row);
   }
 }
 
@@ -297,6 +548,7 @@ function closeCreateModal() {
   el('crMsg').textContent = '';
   el('createForm').reset();
   el('crDeadline').value = defaultDeadlineLocal();
+  el('crFeePreview').textContent = '12% platform fee (min ₹20) applies when paid.';
 }
 
 init();

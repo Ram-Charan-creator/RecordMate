@@ -8,8 +8,11 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'USER', -- 'USER' | 'ADMIN'
   gateway_account_id TEXT,           -- Razorpay Route Linked Account ID (for workers)
+  campus_name TEXT,
+  payout_upi TEXT,                   -- Private worker UPI ID for settlements
   is_blocked INTEGER DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER
 );
 
 -- Email OTPs

@@ -271,7 +271,111 @@ async function handleLogout(request, env) {
 
 async function handleMe(request, env, url, user) {
   return json({
-    user: { id: user.id, display_name: user.display_name, role: user.role },
+    user: {
+      id: user.id,
+      display_name: user.display_name,
+      role: user.role,
+      campus_name: user.campus_name || '',
+      payout_upi: user.payout_upi || '',
+    },
+  });
+}
+
+async function handleUpdateProfile(request, env, url, user) {
+  const body = await readJson(request);
+  if (!body) return err('Invalid body', 400);
+
+  const displayName = String(body.display_name || user.display_name || '').trim();
+  const campusName = String(body.campus_name || '').trim();
+  const payoutUpi = String(body.payout_upi || '').trim();
+
+  if (displayName.length < 2 || displayName.length > 50) {
+    return err('Display name must be 2–50 characters', 400);
+  }
+  if (campusName.length > 80) {
+    return err('Campus name must be under 80 characters', 400);
+  }
+  if (payoutUpi && !/^[a-zA-Z0-9._-]{2,60}@[a-zA-Z0-9.-]{2,30}$/.test(payoutUpi)) {
+    return err('Enter a valid UPI ID (e.g. name@oksbi) or leave blank', 400);
+  }
+
+  await env.DB.prepare(
+    'UPDATE users SET display_name = ?, campus_name = ?, payout_upi = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(displayName, campusName || null, payoutUpi || null, now(), user.id)
+    .run();
+
+  const updated = await getUserById(env, user.id);
+  return json({
+    user: {
+      id: updated.id,
+      display_name: updated.display_name,
+      role: updated.role,
+      campus_name: updated.campus_name || '',
+      payout_upi: updated.payout_upi || '',
+    },
+  });
+}
+
+async function handleWallet(request, env, url, user) {
+  const res = await env.DB.prepare(
+    'SELECT id, title, category, customer_id, worker_id, amount_inr, platform_fee_inr, status, updated_at ' +
+      'FROM orders WHERE customer_id = ? OR worker_id = ? ORDER BY updated_at DESC LIMIT 100'
+  )
+    .bind(user.id, user.id)
+    .all();
+
+  const rows = res.results || [];
+  let pendingPayoutInr = 0;
+  let totalEarnedInr = 0;
+  let activeHoldInr = 0;
+  let totalSpentInr = 0;
+  const transactions = [];
+
+  for (const o of rows) {
+    const netWorker = Math.max(0, Number(o.amount_inr) - Number(o.platform_fee_inr));
+    const isCust = o.customer_id === user.id;
+    const isWork = o.worker_id === user.id;
+
+    if (isWork) {
+      if (['PAID_LOCKED', 'HANDOVER_READY', 'DISPUTED'].includes(o.status)) {
+        pendingPayoutInr += netWorker;
+      } else if (o.status === 'COMPLETED') {
+        totalEarnedInr += netWorker;
+      }
+    }
+    if (isCust) {
+      if (['PAID_LOCKED', 'HANDOVER_READY', 'DISPUTED'].includes(o.status)) {
+        activeHoldInr += Number(o.amount_inr);
+      } else if (o.status === 'COMPLETED') {
+        totalSpentInr += Number(o.amount_inr);
+      }
+    }
+
+    if (['PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED', 'CANCELLED', 'DISPUTED'].includes(o.status)) {
+      transactions.push({
+        id: o.id,
+        title: o.title,
+        category: o.category,
+        direction: isWork ? 'IN' : 'OUT',
+        gross_inr: Number(o.amount_inr),
+        fee_inr: Number(o.platform_fee_inr),
+        net_inr: isWork ? netWorker : Number(o.amount_inr),
+        status: o.status,
+        updated_at: o.updated_at,
+      });
+    }
+  }
+
+  return json({
+    summary: {
+      pending_payout_inr: pendingPayoutInr,
+      total_earned_inr: totalEarnedInr,
+      active_hold_inr: activeHoldInr,
+      total_spent_inr: totalSpentInr,
+      payout_upi: user.payout_upi || '',
+    },
+    transactions: transactions.slice(0, 50),
   });
 }
 
@@ -831,6 +935,14 @@ async function handleApi(request, env, url, user) {
     if (seg[1] === 'logout' && method === 'POST') return handleLogout(request, env);
     if (seg[1] === 'me' && method === 'GET') return handleMe(request, env, url, user);
     return err('Not found', 404);
+  }
+
+  // ---- profile & wallet ----
+  if (resource === 'profile' && seg.length === 1 && method === 'POST') {
+    return handleUpdateProfile(request, env, url, user);
+  }
+  if (resource === 'wallet' && seg.length === 1 && method === 'GET') {
+    return handleWallet(request, env, url, user);
   }
 
   // ---- orders ----
