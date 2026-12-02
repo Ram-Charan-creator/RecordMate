@@ -14,37 +14,32 @@
   .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.6rem .9rem;width:100%;outline:none;}
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
 </style>
-<script>
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    window.__API_BASE__ = 'http://localhost:8787';
-  }
-</script>
 </head>
 <body class="min-h-screen flex flex-col">
 
-<nav class="border-b border-gray-200 bg-white/80 backdrop-blur sticky top-0 z-40">
+<nav class="border-b border-gray-200 bg-white sticky top-0 z-40">
   <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
     <div class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
     </div>
     <div class="hidden md:flex gap-6 text-sm font-medium text-gray-600">
-      <a href="#" class="hover:text-orange-500">How it works</a>
-      <a href="#" class="hover:text-orange-500">Permitted services</a>
-      <a href="#" class="hover:text-orange-500">Safety &amp; integrity</a>
+      <a href="#how-it-works" class="hover:text-orange-500">How it works</a>
+      <a href="#integrity" class="hover:text-orange-500">Permitted services</a>
+      <a href="#auth-card" class="hover:text-orange-500">Sign in</a>
     </div>
     <div id="navAuth" class="flex items-center gap-3"></div>
   </div>
 </nav>
 
 <main class="flex-1 max-w-3xl mx-auto px-4 py-10">
-  <section class="text-center mb-16">
+  <section class="text-center mb-14">
     <h1 class="text-3xl md:text-4xl font-bold text-gray-900 mb-4">Record help, done right.</h1>
-    <p class="text-gray-600 max-w-xl mx-auto text-lg">
+    <p class="text-gray-600 max-w-xl mx-auto text-base md:text-lg">
       A lightweight campus marketplace for permitted record-related assistance&mdash;formatting, transcription, diagram preparation, binding/printing coordination, and reference notes. Post a request, match with a verified student worker, pay safely, and confirm handover with a 6-digit OTP.
     </p>
   </section>
 
-  <div class="grid md:grid-cols-3 gap-6 mb-14">
+  <div id="how-it-works" class="grid md:grid-cols-3 gap-6 mb-12">
     <div class="surface p-6 rounded-xl border border-gray-100">
       <div class="text-orange-500 font-bold text-sm mb-2">1</div>
       <h3 class="font-semibold mb-2">Post a request</h3>
@@ -53,46 +48,53 @@
     <div class="surface p-6 rounded-xl border border-gray-100">
       <div class="text-orange-500 font-bold text-sm mb-2">2</div>
       <h3 class="font-semibold mb-2">A worker accepts</h3>
-      <p class="text-sm text-gray-600">A verified student worker claims your request. You pay through the split-payment gateway (funds held on hold).</p>
+      <p class="text-sm text-gray-600">A student worker claims your request. You pay through the split-payment flow (funds held until handover).</p>
     </div>
     <div class="surface p-6 rounded-xl border border-gray-100">
       <div class="text-orange-500 font-bold text-sm mb-2">3</div>
       <h3 class="font-semibold mb-2">Handover OTP</h3>
-      <p class="text-sm text-gray-600">Meet at the safe zone, show your 6-digit OTP, and the worker marks the order complete to release payout.</p>
+      <p class="text-sm text-gray-600">Meet at the campus safe zone, share your 6-digit OTP, and the worker completes the order to release payout.</p>
     </div>
   </div>
 
-  <section class="surface p-8 rounded-xl border border-gray-100 mb-12">
-    <h2 class="font-bold text-lg mb-6">Academic integrity &amp; permitted use</h2>
+  <section id="integrity" class="surface p-7 rounded-xl border border-gray-100 mb-10">
+    <h2 class="font-bold text-lg mb-3">Academic integrity &amp; permitted use</h2>
     <p class="text-sm text-gray-600 mb-4">
       RecordMate only facilitates <strong>institution-permitted record-related services</strong>: transcription, formatting, diagram preparation, binding/printing coordination, and reference notes. The platform must <strong>not</strong> be used to submit work completed by someone else as your own assessed academic work.
     </p>
     <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 text-sm text-orange-800">
-      By continuing, you agree to the Terms &amp; Conditions and confirm your request is for a permitted record-related service only.
+      Requests violating academic integrity rules will be cancelled and reported.
     </div>
   </section>
+
   <!-- Auth card -->
-  <div class="max-w-md mx-auto surface p-7 rounded-xl border border-gray-100 shadow-sm">
-    <h2 class="font-bold text-xl mb-6 text-center">Sign in with college email</h2>
+  <div id="auth-card" class="max-w-md mx-auto surface p-7 rounded-xl border border-gray-100 shadow-sm">
+    <h2 class="font-bold text-xl mb-2 text-center">Sign in with college email</h2>
     <p class="text-sm text-gray-500 text-center mb-6">
-      A 6-digit OTP will be sent to your <code id="showEmail" class="font-mono text-orange-600"></code>
+      A 6-digit OTP will be sent to <code id="showEmail" class="font-mono text-orange-600">your college email</code>
     </p>
 
     <div id="authStepRequest" class="space-y-3">
-      <label class="block text-sm font-medium">College email</label>
+      <label class="block text-sm font-medium" for="authEmail">College email</label>
       <input id="authEmail" type="email" class="input" placeholder="name@pilotcollege.ac.in" required>
+      <div class="flex items-start gap-2 pt-1">
+        <input id="authTerms" type="checkbox" class="mt-1">
+        <label for="authTerms" class="text-xs text-gray-600">
+          I agree to the RecordMate Terms &amp; Conditions and confirm I will only request or perform permitted record-related assistance (never assessed academic submissions).
+        </label>
+      </div>
       <p class="text-xs text-gray-500">We never share your email or phone number publicly.</p>
       <button id="btnRequestOtp" class="btn-primary">Send OTP</button>
       <p id="authMsg" class="text-sm min-h-[1.2rem]"></p>
     </div>
 
     <div id="authStepVerify" class="hidden space-y-3">
-      <label class="block text-sm font-medium">Enter 6-digit OTP</label>
-      <input id="authOtp" type="text" class="input font-mono letter-spacing-widest text-center" maxlength="6" placeholder="000000" required>
+      <label class="block text-sm font-medium" for="authOtp">Enter 6-digit OTP</label>
+      <input id="authOtp" type="text" inputmode="numeric" class="input font-mono tracking-widest text-center" maxlength="6" placeholder="000000" required>
       <button id="btnVerifyOtp" class="btn-primary">Verify OTP</button>
       <p id="authMsgVerify" class="text-sm min-h-[1.2rem]"></p>
       <p class="text-xs text-gray-500 text-center">Didn't receive it?
-        <button id="btnResend" class="text-orange-600 hover:underline font-medium">Resend OTP</button>
+        <button id="btnResend" type="button" class="text-orange-600 hover:underline font-medium">Change email / Resend OTP</button>
       </p>
     </div>
   </div>
@@ -104,11 +106,14 @@
   </div>
 </footer>
 
+<script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
 <script>
-const el = (id)=>document.getElementById(id);
+const el = (id) => document.getElementById(id);
 const showEmail = el('showEmail');
 const authEmail = el('authEmail');
+const authTerms = el('authTerms');
+const authOtp = el('authOtp');
 const btnRequestOtp = el('btnRequestOtp');
 const btnVerifyOtp = el('btnVerifyOtp');
 const btnResend = el('btnResend');
@@ -118,49 +123,99 @@ const msg = el('authMsg');
 const msgVerify = el('authMsgVerify');
 let pendingEmail = '';
 
-function setMsg(target,text,type='error'){target.textContent=text;target.className='text-sm '+(type==='success'?'text-green-600':'text-red-600');}
-
-async function updateNav(){
-  const m = await me();
-  const nav = el('navAuth');
-  if(m){ nav.innerHTML = `<span class="text-sm text-gray-600">${escapeHtml(m.display_name)}</span> <button onclick="window.appLogout()" class="text-sm text-orange-600 hover:underline">Logout</button>`; }
-  else { nav.innerHTML = `<button onclick="window.location='/' " class="text-sm text-orange-600 hover:underline">Sign in</button>`; }
+function setMsg(target, text, type = 'error') {
+  target.textContent = text;
+  target.className = 'text-sm min-h-[1.2rem] ' + (type === 'success' ? 'text-green-600' : 'text-red-600');
 }
-window.appLogout = logout;
 
-btnRequestOtp.addEventListener('click', async ()=>{
+async function checkSession() {
+  try {
+    const user = await me();
+    if (user) {
+      window.location.href = '/dashboard.html';
+      return;
+    }
+  } catch {}
+  el('navAuth').innerHTML = `<a href="#auth-card" class="text-sm font-medium text-orange-600 hover:underline">Sign in</a>`;
+}
+
+async function submitRequestOtp() {
   const email = authEmail.value.trim().toLowerCase();
-  if(!email){ setMsg(msg,'Enter your college email'); return; }
-  btnRequestOtp.disabled=true; btnRequestOtp.textContent='Sending...';
+  if (!email) {
+    setMsg(msg, 'Enter your college email');
+    return;
+  }
+  if (!authTerms.checked) {
+    setMsg(msg, 'Please accept the academic integrity Terms & Conditions first');
+    return;
+  }
+  btnRequestOtp.disabled = true;
+  btnRequestOtp.textContent = 'Sending...';
   showEmail.textContent = email;
   pendingEmail = email;
-  const r = await requestOtp(email);
-  btnRequestOtp.disabled=false; btnRequestOtp.textContent='Send OTP';
-  if(r && r.ok){ setMsg(msg,'OTP sent. Check your inbox.','success');
-    const dev = r.headers && r.headers.get('x-dev-otp');
-    if(dev){ setMsg(msg,`[DEV] OTP: ${dev}  (X-Dev-OTP header)`,'success'); }
-    stepRequest.classList.add('hidden'); stepVerify.classList.remove('hidden'); authOtp.focus();
-  } else { setMsg(msg,(r && r.data && r.data.error)||'Failed to send OTP'); }
-});
+  try {
+    const r = await requestOtp(email);
+    if (r && r.ok) {
+      const dev = r.headers && r.headers.get('X-Dev-OTP');
+      setMsg(msg, dev ? `[DEV] OTP: ${dev}` : 'OTP sent. Check your inbox.', 'success');
+      if (dev) {
+        setMsg(msgVerify, `[DEV] OTP: ${dev}`, 'success');
+      } else {
+        setMsg(msgVerify, '');
+      }
+      stepRequest.classList.add('hidden');
+      stepVerify.classList.remove('hidden');
+      authOtp.focus();
+    } else {
+      setMsg(msg, (r && r.data && r.data.error) || 'Failed to send OTP');
+    }
+  } catch {
+    setMsg(msg, 'Network error contacting API server');
+  } finally {
+    btnRequestOtp.disabled = false;
+    btnRequestOtp.textContent = 'Send OTP';
+  }
+}
 
-btnVerifyOtp.addEventListener('click', async ()=>{
+async function submitVerifyOtp() {
   const otp = authOtp.value.trim();
-  if(!otp){ setMsg(msgVerify,'Enter the OTP'); return; }
-  btnVerifyOtp.disabled=true; btnVerifyOtp.textContent='Verifying...';
-  const r = await verifyOtp(pendingEmail, otp);
-  btnVerifyOtp.disabled=false; btnVerifyOtp.textContent='Verify OTP';
-  if(r && r.ok){ location.href='/dashboard.html'; }
-  else { setMsg(msgVerify,(r && r.data && r.data.error)||'Invalid OTP'); }
+  if (!otp) {
+    setMsg(msgVerify, 'Enter the 6-digit OTP');
+    return;
+  }
+  btnVerifyOtp.disabled = true;
+  btnVerifyOtp.textContent = 'Verifying...';
+  try {
+    const r = await verifyOtp(pendingEmail, otp);
+    if (r && r.ok) {
+      window.location.href = '/dashboard.html';
+    } else {
+      setMsg(msgVerify, (r && r.data && r.data.error) || 'Invalid OTP');
+    }
+  } catch {
+    setMsg(msgVerify, 'Network error verifying OTP');
+  } finally {
+    btnVerifyOtp.disabled = false;
+    btnVerifyOtp.textContent = 'Verify OTP';
+  }
+}
+
+btnRequestOtp.addEventListener('click', submitRequestOtp);
+authEmail.addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') submitRequestOtp();
+});
+btnVerifyOtp.addEventListener('click', submitVerifyOtp);
+authOtp.addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') submitVerifyOtp();
+});
+btnResend.addEventListener('click', () => {
+  stepRequest.classList.remove('hidden');
+  stepVerify.classList.add('hidden');
+  authOtp.value = '';
+  setMsg(msgVerify, '');
 });
 
-btnResend.addEventListener('click', ()=>{
-  stepRequest.classList.remove('hidden'); stepVerify.classList.add('hidden');
-  authOtp.value=''; setMsg(msgVerify,'');
-});
-
-function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));}
-
-updateNav();
+checkSession();
 </script>
 </body>
 </html>

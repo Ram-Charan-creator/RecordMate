@@ -38,15 +38,15 @@ export async function signJwt(payload, secret) {
 }
 
 export async function verifyJwt(token, secret) {
-  const parts = String(token).split('.');
-  if (parts.length !== 3) return null;
-  const [header, body, sig] = parts;
-  const signingInput = ENC.encode(`${header}.${body}`);
-  const key = await importHmacKey(secret);
-  const sigBytes = b64urlDecode(sig);
-  const ok = await crypto.subtle.verify('HMAC', key, sigBytes, signingInput); // timing-safe
-  if (!ok) return null;
   try {
+    const parts = String(token).split('.');
+    if (parts.length !== 3) return null;
+    const [header, body, sig] = parts;
+    const signingInput = ENC.encode(`${header}.${body}`);
+    const key = await importHmacKey(secret);
+    const sigBytes = b64urlDecode(sig);
+    const ok = await crypto.subtle.verify('HMAC', key, sigBytes, signingInput);
+    if (!ok) return null;
     const payload = JSON.parse(DEC.decode(b64urlDecode(body)));
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
     return payload;
@@ -56,7 +56,9 @@ export async function verifyJwt(token, secret) {
 }
 
 export function generateOtp() {
-  return String(Math.floor(100000 + Math.random() * 900000)); // 6-digit
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(100000 + (arr[0] % 900000)); // 6-digit
 }
 
 export async function hashOtp(otp) {
@@ -65,30 +67,66 @@ export async function hashOtp(otp) {
 }
 
 export async function otpMatches(otp, storedHash) {
-  const computed = await hashOtp(otp);
-  const a = b64urlDecode(computed);
-  const b = b64urlDecode(storedHash);
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i]; // timing-safe compare
-  return diff === 0;
+  try {
+    const computed = await hashOtp(otp);
+    const a = b64urlDecode(computed);
+    const b = b64urlDecode(storedHash);
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+    return diff === 0;
+  } catch {
+    return false;
+  }
 }
 
-export function setSessionCookie(token, secure) {
-  return `rm_sess=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${secure === 'true' || secure === true ? '; Secure' : ''}`;
+/**
+ * Determine cookie attributes for cross-origin (Vercel <-> Workers) vs same-site subdomain vs local HTTP dev.
+ */
+export function cookieOptions(request, env) {
+  const url = new URL(request.url);
+  const isHttps = url.protocol === 'https:' || env.COOKIE_SECURE === 'true';
+  const domain = env.COOKIE_DOMAIN ? String(env.COOKIE_DOMAIN).trim() : '';
+  return { isHttps, domain };
 }
 
-export function clearSessionCookie() {
-  return `rm_sess=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+export function setSessionCookie(token, opts = {}) {
+  const { isHttps = true, domain = '' } = typeof opts === 'boolean' ? { isHttps: opts } : opts;
+  const parts = [`rm_sess=${token}`, 'HttpOnly', 'Path=/', 'Max-Age=604800'];
+  if (domain) {
+    parts.push(`Domain=${domain}`);
+    parts.push('SameSite=Lax');
+    if (isHttps) parts.push('Secure');
+  } else if (isHttps) {
+    parts.push('SameSite=None');
+    parts.push('Secure');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+export function clearSessionCookie(opts = {}) {
+  const { isHttps = true, domain = '' } = typeof opts === 'boolean' ? { isHttps: opts } : opts;
+  const parts = ['rm_sess=', 'HttpOnly', 'Path=/', 'Max-Age=0'];
+  if (domain) {
+    parts.push(`Domain=${domain}`);
+    parts.push('SameSite=Lax');
+    if (isHttps) parts.push('Secure');
+  } else if (isHttps) {
+    parts.push('SameSite=None');
+    parts.push('Secure');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
 }
 
 export async function sendOtpEmail({ to, otp, env }) {
   const provider = (env.EMAIL_PROVIDER || 'log').toLowerCase();
-  if (provider === 'log') {
-    console.log(`[DEV OTP] To: ${to} | OTP: ${otp} | expires in 10 min`);
-    return { accepted: true, devOtp: otp };
-  }
-  if (provider === 'resend') {
+  const isDev = String(env.DEV_MODE || '').toLowerCase() === 'true';
+
+  if (provider === 'resend' && env.RESEND_API_KEY) {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -96,15 +134,16 @@ export async function sendOtpEmail({ to, otp, env }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'RecordMate <noreply@recordmate.proveit.co.in>',
+        from: env.EMAIL_FROM || 'RecordMate <noreply@recordmate.proveit.co.in>',
         to,
         subject: 'Your RecordMate login OTP',
         html: `<p>Your 6-digit OTP is <b>${otp}</b>. It expires in 10 minutes.</p><p>If you did not request this, ignore this email.</p>`,
       }),
     });
-    return { accepted: res.ok };
+    return { accepted: res.ok, devOtp: isDev ? otp : undefined };
   }
-  if (provider === 'brevo') {
+
+  if (provider === 'brevo' && env.BREVO_API_KEY) {
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
@@ -112,14 +151,20 @@ export async function sendOtpEmail({ to, otp, env }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: 'RecordMate', email: 'noreply@recordmate.proveit.co.in' },
+        sender: { name: 'RecordMate', email: env.EMAIL_FROM_ADDR || 'noreply@recordmate.proveit.co.in' },
         to: [{ email: to }],
         subject: 'Your RecordMate login OTP',
         htmlContent: `<p>Your 6-digit OTP is <b>${otp}</b>. It expires in 10 minutes.</p>`,
       }),
     });
-    return { accepted: res.ok };
+    return { accepted: res.ok, devOtp: isDev ? otp : undefined };
   }
+
+  if (provider === 'log' || isDev) {
+    console.log(`[DEV OTP] To: ${to} | OTP: ${otp} | expires in 10 min`);
+    return { accepted: true, devOtp: otp };
+  }
+
   return { accepted: false };
 }
 
@@ -128,36 +173,41 @@ export const HANDOVER_SPOTS = ['MAIN_GATE', 'LIBRARY', 'CANTEEN', 'DEPT_LOBBY'];
 export const ROLES = ['USER', 'ADMIN'];
 
 export function computePlatformFee(amountInr) {
-  // 12% platform fee, minimum ₹20
-  return Math.max(20, Math.round(amountInr * 0.12));
+  // 12% platform fee computed strictly server-side (₹500 -> ₹60)
+  return Math.max(1, Math.round(amountInr * 0.12));
 }
 
 export function isOrderParticipant(user, order) {
-  return (
+  return Boolean(
     user &&
-    (user.id === order.customer_id ||
-      user.id === order.worker_id ||
-      user.role === 'ADMIN')
+      order &&
+      (user.id === order.customer_id ||
+        user.id === order.worker_id ||
+        user.role === 'ADMIN')
   );
 }
 
 export function isCustomer(user, order) {
-  return user && user.id === order.customer_id;
+  return Boolean(user && order && user.id === order.customer_id);
 }
 
 export function isWorker(user, order) {
-  return user && user.id === order.worker_id;
+  return Boolean(user && order && user.id === order.worker_id);
 }
 
 export function maskChatBody(body) {
   if (!body) return body;
   return body
-    .replace(/[6-9]\d{9}/g, '[REDACTED]')        // 10-digit Indian phone numbers
-    .replace(/@(ok|ybl|paytm|upi|ibl|axl)/gi, '[REDACTED]') // UPI IDs
-    .replace(/https?:\/\/\S+/gi, '[REDACTED]');   // URLs
+    .replace(/[6-9]\d{9}/g, '[REDACTED]')
+    .replace(/[a-zA-Z0-9._-]*@(ok|ybl|paytm|upi|ibl|axl)[a-zA-Z0-9]*/gi, '[REDACTED]')
+    .replace(/https?:\/\/\S+/gi, '[REDACTED]');
 }
 
 export function hasOffPlatformContact(body) {
   if (!body) return false;
-  return /[6-9]\d{9}/.test(body) || /@(ok|ybl|paytm|upi|ibl|axl)/i.test(body) || /https?:\/\/\S+/i.test(body);
+  return (
+    /[6-9]\d{9}/.test(body) ||
+    /@(ok|ybl|paytm|upi|ibl|axl)/i.test(body) ||
+    /https?:\/\/\S+/i.test(body)
+  );
 }

@@ -1,11 +1,10 @@
 import {
-  b64urlEncode,
-  b64urlDecode,
   signJwt,
   verifyJwt,
   generateOtp,
   hashOtp,
   otpMatches,
+  cookieOptions,
   setSessionCookie,
   clearSessionCookie,
   sendOtpEmail,
@@ -13,42 +12,18 @@ import {
   HANDOVER_SPOTS,
   isOrderParticipant,
   isCustomer,
-  isWorker,
   maskChatBody,
   hasOffPlatformContact,
   computePlatformFee,
 } from './lib/auth.js';
 import { rateLimit, clientIp } from './lib/rateLimit.js';
-import { validateImage, uploadImage, getImage, orderIdFromKey } from './lib/images.js';
+import { uploadImage, getImage, orderIdFromKey } from './lib/images.js';
 import {
   verifyRazorpaySignature,
   createRazorpayOrder,
   releaseHoldToWorker,
   triggerRefund,
 } from './lib/payments.js';
-
-const ENC = new TextEncoder();
-
-function json(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json', ...extraHeaders },
-  });
-}
-
-function corsHeaders(request) {
-  const origin = request.headers.get('Origin') || '*';
-  return {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  };
-}
-
-function err(message, status, headers = {}) {
-  return json({ error: message }, status, headers);
-}
 
 function now() {
   return Date.now();
@@ -58,31 +33,86 @@ function uuid() {
   return crypto.randomUUID();
 }
 
+function resolveAllowedOrigins(env) {
+  const raw = env.ALLOWED_ORIGIN || env.APP_ORIGIN || 'https://recordmate.proveit.co.in';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function corsHeaders(request, env, extra = {}) {
+  const allowed = resolveAllowedOrigins(env);
+  const reqOrigin = request.headers.get('Origin') || '';
+  const allowOrigin = allowed.includes(reqOrigin) ? reqOrigin : allowed[0];
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Expose-Headers': 'X-Dev-OTP',
+    Vary: 'Origin',
+    ...extra,
+  };
+}
+
+function withCors(response, request, env) {
+  const headers = new Headers(response.headers);
+  const cors = corsHeaders(request, env);
+  for (const [k, v] of Object.entries(cors)) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+  });
+}
+
+function err(message, status = 400, extraHeaders = {}) {
+  return json({ error: message }, status, extraHeaders);
+}
+
+function sanitizeOrder(order, user = null) {
+  if (!order) return null;
+  const { handover_otp_hash, handover_otp_plain, ...safe } = order;
+  if (
+    user &&
+    isCustomer(user, order) &&
+    handover_otp_plain &&
+    ['PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'].includes(order.status)
+  ) {
+    safe.handover_otp = handover_otp_plain;
+  }
+  return safe;
+}
+
 async function getRequestUser(request, env) {
   const cookie = request.headers.get('cookie') || '';
   const m = cookie.match(/(?:^|;\s*)rm_sess=([^;]+)/);
   if (!m) return { user: null };
-  const secret = env.JWT_SECRET || crypto.randomUUID();
+  const secret = env.JWT_SECRET;
+  if (!secret) return { user: null };
   const payload = await verifyJwt(m[1], secret);
-  if (!payload) return { user: null };
+  if (!payload || !payload.sub) return { user: null };
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(payload.sub).first();
-  if (!user) return { user: null };
+  if (!user || user.is_blocked) return { user: null };
   return { user };
 }
 
-function requireAuth(handler) {
-  return async (request, env, url, user) => {
-    if (!user) return err('Authentication required', 401);
-    return handler(request, env, url, user);
-  };
-}
-
 function requireRole(role) {
-  return (handler) =>
-    requireAuth(async (request, env, url, user) => {
-      if (user.role !== role) return err('Forbidden', 403);
-      return handler(request, env, url, user);
-    });
+  return (handler) => async (request, env, url, user, ...args) => {
+    if (!user) return err('Authentication required', 401);
+    if (user.role !== role) return err('Forbidden', 403);
+    return handler(request, env, url, user, ...args);
+  };
 }
 
 async function readJson(request) {
@@ -111,7 +141,9 @@ async function upsertUser(env, email, displayName, role = 'USER') {
     const id = uuid();
     await env.DB.prepare(
       'INSERT INTO users (id, email, display_name, role, is_blocked, created_at) VALUES (?, ?, ?, ?, 0, ?)'
-    ).bind(id, email, displayName || email.split('@')[0], role, now()).run();
+    )
+      .bind(id, email, displayName || email.split('@')[0], role, now())
+      .run();
     user = await getUserByEmail(env, email);
   }
   return user;
@@ -126,27 +158,58 @@ function orderRateLimit(user) {
 function imageRateLimit(user) {
   return rateLimit(`images:user:${user.id}`, 20, 60000);
 }
+
+// ---------- Health route ----------
+
+async function handleHealth(env) {
+  let dbOk = false;
+  let r2Ok = false;
+  try {
+    const row = await env.DB.prepare('SELECT 1 AS ok').first();
+    dbOk = Boolean(row && row.ok === 1);
+  } catch {
+    dbOk = false;
+  }
+  try {
+    await env.BUCKET.list({ limit: 1 });
+    r2Ok = true;
+  } catch {
+    r2Ok = false;
+  }
+  const ok = dbOk && r2Ok;
+  return json({ ok, db: dbOk, r2: r2Ok }, ok ? 200 : 503);
+}
+
 // ---------- Auth route handlers ----------
 
 async function handleRequestOtp(request, env) {
   const rl = authRateLimit(request);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
   const body = await readJson(request);
-  const email = String(body && body.email || '').trim().toLowerCase();
-  if (!email || !email.includes('@')) return err('Valid college email required', 400);
+  const email = String((body && body.email) || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return err('Valid college email required', 400);
+  }
   const domain = env.COLLEGE_EMAIL_DOMAIN;
-  if (domain && !email.endsWith(`@${domain}`)) return err(`Only ${domain} emails are permitted`, 403);
+  if (domain && !email.endsWith(`@${domain}`)) {
+    return err(`Only @${domain} emails are permitted`, 403);
+  }
 
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
   const expiresAt = now() + 10 * 60 * 1000;
   await env.DB.prepare(
     'INSERT INTO auth_otps (email, otp_hash, expires_at, attempts) VALUES (?, ?, ?, 0) ' +
-    'ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0'
-  ).bind(email, otpHash, expiresAt).run();
+      'ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0'
+  )
+    .bind(email, otpHash, expiresAt)
+    .run();
 
   const sent = await sendOtpEmail({ to: email, otp, env });
-  const headers = { ...corsHeaders(request) };
+  if (!sent.accepted) {
+    return err('Failed to dispatch OTP email', 502);
+  }
+  const headers = {};
   if (sent.devOtp) headers['X-Dev-OTP'] = sent.devOtp;
   return json({ accepted: true, message: 'OTP sent' }, 200, headers);
 }
@@ -155,8 +218,8 @@ async function handleVerifyOtp(request, env) {
   const rl = authRateLimit(request);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
   const body = await readJson(request);
-  const email = String(body && body.email || '').trim().toLowerCase();
-  const otp = String(body && body.otp || '');
+  const email = String((body && body.email) || '').trim().toLowerCase();
+  const otp = String((body && body.otp) || '').trim();
   if (!email || !otp) return err('Email and OTP required', 400);
 
   const row = await env.DB.prepare('SELECT * FROM auth_otps WHERE email = ?').bind(email).first();
@@ -178,32 +241,40 @@ async function handleVerifyOtp(request, env) {
 
   const displayName = email.split('@')[0];
   const user = await upsertUser(env, email, displayName, 'USER');
+  if (user.is_blocked) {
+    return err('Account is blocked', 403);
+  }
   await env.DB.prepare('DELETE FROM auth_otps WHERE email = ?').bind(email).run();
 
-  const secret = env.JWT_SECRET || crypto.randomUUID();
+  if (!env.JWT_SECRET) {
+    return err('Server JWT secret not configured', 500);
+  }
   const token = await signJwt(
     { sub: user.id, role: user.role, exp: Math.floor(now() / 1000) + 7 * 24 * 60 * 60 },
-    secret
+    env.JWT_SECRET
   );
-  const secure = (env.COOKIE_SECURE || 'false') === 'true';
   return json(
-    { ok: true, user: { id: user.id, email: user.email, display_name: user.display_name, role: user.role } },
+    {
+      ok: true,
+      user: { id: user.id, display_name: user.display_name, role: user.role },
+    },
     200,
-    { ...corsHeaders(request), 'Set-Cookie': setSessionCookie(token, secure) }
+    { 'Set-Cookie': setSessionCookie(token, cookieOptions(request, env)) }
   );
 }
 
-async function handleLogout(request, env, url, user) {
-  return json({ ok: true }, 200, { ...corsHeaders(request), 'Set-Cookie': clearSessionCookie() });
+async function handleLogout(request, env) {
+  return json({ ok: true }, 200, {
+    'Set-Cookie': clearSessionCookie(cookieOptions(request, env)),
+  });
 }
 
 async function handleMe(request, env, url, user) {
-  return json(
-    { user: { id: user.id, email: user.email, display_name: user.display_name, role: user.role } },
-    200,
-    corsHeaders(request)
-  );
+  return json({
+    user: { id: user.id, display_name: user.display_name, role: user.role },
+  });
 }
+
 // ---------- Order route handlers ----------
 
 async function handleListOrders(request, env, url, user) {
@@ -214,13 +285,18 @@ async function handleListOrders(request, env, url, user) {
   if (scope === 'mine') {
     orders = await env.DB.prepare(
       'SELECT * FROM orders WHERE customer_id = ? OR worker_id = ? ORDER BY created_at DESC LIMIT 100'
-    ).bind(user.id, user.id).all();
+    )
+      .bind(user.id, user.id)
+      .all();
   } else {
     orders = await env.DB.prepare(
       'SELECT * FROM orders WHERE status = ? AND customer_id != ? ORDER BY created_at DESC LIMIT 100'
-    ).bind('OPEN', user.id).all();
+    )
+      .bind('OPEN', user.id)
+      .all();
   }
-  return json({ orders: orders.results || [] }, 200, corsHeaders(request));
+  const safeOrders = (orders.results || []).map((o) => sanitizeOrder(o, user));
+  return json({ orders: safeOrders });
 }
 
 async function handleCreateOrder(request, env, url, user) {
@@ -228,49 +304,70 @@ async function handleCreateOrder(request, env, url, user) {
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
   const body = await readJson(request);
   if (!body) return err('Invalid body', 400);
-  const { title, category, description, amount_inr, handover_spot, deadline_at } = body;
-  if (!title || !CATEGORIES.includes(category)) return err('Valid category required', 400);
-  if (!description || description.length < 5) return err('Description too short', 400);
-  const amount = Number(amount_inr);
-  if (!amount || amount <= 0) return err('Amount must be positive', 400);
-  if (!HANDOVER_SPOTS.includes(handover_spot)) return err('Invalid handover spot', 400);
-  const deadline = Number(deadline_at);
-  if (!deadline || deadline <= now()) return err('Deadline must be in the future', 400);
+
+  const title = String(body.title || '').trim();
+  const category = String(body.category || '').trim();
+  const description = String(body.description || '').trim();
+  const amount = Math.round(Number(body.amount_inr));
+  const handoverSpot = String(body.handover_spot || '').trim();
+  const deadline = Number(body.deadline_at);
+
+  if (title.length < 3 || title.length > 120) return err('Title must be 3–120 characters', 400);
+  if (!CATEGORIES.includes(category)) return err('Valid category required', 400);
+  if (description.length < 5 || description.length > 2000) {
+    return err('Description must be 5–2000 characters', 400);
+  }
+  if (!Number.isFinite(amount) || amount < 10) return err('Amount must be at least ₹10', 400);
+  if (!HANDOVER_SPOTS.includes(handoverSpot)) return err('Invalid handover spot', 400);
+  if (!Number.isFinite(deadline) || deadline <= now()) {
+    return err('Deadline must be in the future', 400);
+  }
 
   const platformFee = computePlatformFee(amount);
   const id = uuid();
   const created = now();
   await env.DB.prepare(
-    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
-    'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?, ?)'
-  ).bind(id, user.id, title, category, description, amount, platformFee, handover_spot, 'OPEN', deadline, created, created).run();
+    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
+      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?)'
+  )
+    .bind(
+      id,
+      user.id,
+      title,
+      category,
+      description,
+      amount,
+      platformFee,
+      handoverSpot,
+      'OPEN',
+      deadline,
+      created,
+      created
+    )
+    .run();
 
   const order = await getOrder(env, id);
-  return json({ order }, 201, corsHeaders(request));
+  return json({ order: sanitizeOrder(order, user) }, 201);
 }
 
-async function handleGetOrder(request, env, url, user) {
-  const id = orderIdFromPath(url.pathname);
+async function handleGetOrder(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
 
   const customer = await getUserById(env, order.customer_id);
   const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
+  const safe = sanitizeOrder(order, user);
 
-  let handoverOtp = null;
-  if (order.handover_otp_hash && isCustomer(user, order)) {
-    handoverOtp = order.handover_otp_hash;
-  }
-
-  return json(
-    {
-      order: { ...order, customer_name: customer ? customer.display_name : null, worker_name: worker ? worker.display_name : null, handover_otp: handoverOtp },
+  return json({
+    order: {
+      ...safe,
+      customer_name: customer ? customer.display_name : null,
+      worker_name: worker ? worker.display_name : null,
     },
-    200,
-    corsHeaders(request)
-  );
+  });
 }
+
 async function handleAcceptOrder(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
@@ -283,11 +380,15 @@ async function handleAcceptOrder(request, env, url, user, id) {
 
   const res = await env.DB.prepare(
     "UPDATE orders SET worker_id = ?, status = 'ACCEPTED', updated_at = ? WHERE id = ? AND status = 'OPEN' AND customer_id != ?"
-  ).bind(user.id, now(), id, user.id).run();
+  )
+    .bind(user.id, now(), id, user.id)
+    .run();
 
-  if (res.changes !== 1) return err('Order was accepted by someone else', 409);
+  const changes = res && res.meta ? res.meta.changes : 0;
+  if (changes !== 1) return err('Order was accepted by someone else', 409);
+
   const updated = await getOrder(env, id);
-  return json({ order: updated }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user) });
 }
 
 async function handlePayOrder(request, env, url, user, id) {
@@ -297,80 +398,92 @@ async function handlePayOrder(request, env, url, user, id) {
   if (order.status !== 'ACCEPTED') return err('Order must be ACCEPTED before payment', 409);
 
   const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
-  if (mode === 'PILOT_OFFLINE' || !env.RAZORPAY_KEY_ID) {
+  if (mode === 'PILOT_OFFLINE') {
     const otp = generateOtp();
     const otpHash = await hashOtp(otp);
     const gatewayPaymentId = `offline_${uuid()}`;
-    await env.DB.prepare(
-      "UPDATE orders SET status = 'PAID_LOCKED', handover_otp_hash = ?, gateway_payment_id = ?, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
-    ).bind(otpHash, gatewayPaymentId, now(), id).run();
+    const res = await env.DB.prepare(
+      "UPDATE orders SET status = 'PAID_LOCKED', handover_otp_hash = ?, handover_otp_plain = ?, gateway_payment_id = ?, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
+    )
+      .bind(otpHash, otp, gatewayPaymentId, now(), id)
+      .run();
+    const changes = res && res.meta ? res.meta.changes : 0;
+    if (changes !== 1) return err('Order payment already processed or state changed', 409);
     const updated = await getOrder(env, id);
-    return json({ order: updated, offline: true, paymentId: gatewayPaymentId }, 200, corsHeaders(request));
+    return json({
+      order: sanitizeOrder(updated, user),
+      offline: true,
+      paymentId: gatewayPaymentId,
+    });
   }
 
   try {
+    const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
     const rzOrder = await createRazorpayOrder(env, {
       amountInr: order.amount_inr,
-      receipt: `rm_${id}`,
+      platformFeeInr: order.platform_fee_inr,
+      workerGatewayAccountId: worker ? worker.gateway_account_id : null,
+      receipt: `rm_${id.slice(0, 36)}`,
       notes: { recordmate_order_id: id, customer_id: order.customer_id },
     });
-    await env.DB.prepare(
-      'UPDATE orders SET gateway_order_id = ?, updated_at = ? WHERE id = ? AND status = ?'
-    ).bind(rzOrder.id, now(), id, 'ACCEPTED').run();
-    return json(
-      {
-        razorpay_order_id: rzOrder.id,
-        amount: order.amount_inr,
-        currency: 'INR',
-        key: env.RAZORPAY_KEY_ID,
-        name: 'RecordMate',
-        description: order.title,
-        prefill: { email: user.email, name: user.display_name },
-        order_id: id,
-      },
-      200,
-      corsHeaders(request)
-    );
+    await env.DB.prepare('UPDATE orders SET gateway_order_id = ?, updated_at = ? WHERE id = ? AND status = ?')
+      .bind(rzOrder.id, now(), id, 'ACCEPTED')
+      .run();
+    return json({
+      razorpay_order_id: rzOrder.id,
+      amount: order.amount_inr,
+      currency: 'INR',
+      key: env.RAZORPAY_KEY_ID,
+      name: 'RecordMate',
+      description: order.title,
+      prefill: { email: user.email, name: user.display_name },
+      order_id: id,
+    });
   } catch (e) {
     console.error('Razorpay order creation failed', e);
     return err('Payment order creation failed', 502);
   }
 }
+
 // POST /api/webhooks/razorpay
 async function handleRazorpayWebhook(request, env) {
   const signature = request.headers.get('X-Razorpay-Signature') || '';
   const body = await request.text();
   const valid = await verifyRazorpaySignature(env, body, signature);
   if (!valid) return err('Invalid signature', 401);
+
   let payload;
   try {
     payload = JSON.parse(body);
   } catch {
     return err('Invalid payload', 400);
   }
-  const payment = payload.payload && payload.payload.payment && payload.payload.payment.entity;
-  if (!payment) return json({ ok: true }, 200);
+  const payment = payload && payload.payload && payload.payload.payment && payload.payload.payment.entity;
+  if (!payment) return json({ ok: true });
 
   const paymentId = payment.id;
-  const existing = await env.DB.prepare('SELECT id FROM orders WHERE gateway_payment_id = ?').bind(paymentId).first();
-  if (existing) return json({ ok: true }, 200);
+  const existing = await env.DB.prepare('SELECT id FROM orders WHERE gateway_payment_id = ?')
+    .bind(paymentId)
+    .first();
+  if (existing) return json({ ok: true });
 
   const rzOrderId = payment.order_id;
-  const order = await env.DB.prepare('SELECT * FROM orders WHERE gateway_order_id = ?').bind(rzOrderId).first();
-  if (!order) return json({ ok: true }, 200);
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE gateway_order_id = ?')
+    .bind(rzOrderId)
+    .first();
+  if (!order) return json({ ok: true });
 
-  if (eventName(payload) === 'payment.captured' || eventName(payload) === 'payment.authorized') {
+  const ev = payload && payload.event ? String(payload.event) : '';
+  if (ev === 'payment.captured' || ev === 'payment.authorized') {
     const otp = generateOtp();
     const otpHash = await hashOtp(otp);
     await env.DB.prepare(
-      "UPDATE orders SET status = 'PAID_LOCKED', gateway_payment_id = ?, handover_otp_hash = ?, updated_at = ? WHERE id = ? AND gateway_order_id = ? AND status = 'ACCEPTED'"
-    ).bind(paymentId, otpHash, now(), order.id, rzOrderId).run();
+      "UPDATE orders SET status = 'PAID_LOCKED', gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, updated_at = ? WHERE id = ? AND gateway_order_id = ? AND status = 'ACCEPTED'"
+    )
+      .bind(paymentId, otpHash, otp, now(), order.id, rzOrderId)
+      .run();
   }
-  return json({ ok: true }, 200);
-}
-
-function eventName(payload) {
-  return payload && payload.event ? String(payload.event) : '';
+  return json({ ok: true });
 }
 
 // POST /api/orders/:id/handover-ready   (worker only)
@@ -381,15 +494,23 @@ async function handleHandoverReady(request, env, url, user, id) {
   if (order.status !== 'PAID_LOCKED') return err('Order must be PAID_LOCKED', 409);
 
   const body = await readJson(request);
-  const imageKey = body && body.image_key;
+  const imageKey = body && body.image_key ? String(body.image_key) : '';
   if (!imageKey) return err('Proof image key required', 400);
   if (orderIdFromKey(imageKey) !== id) return err('Image does not belong to this order', 400);
 
-  await env.DB.prepare(
+  const obj = await env.BUCKET.head(imageKey);
+  if (!obj) return err('Proof image not found in storage', 400);
+
+  const res = await env.DB.prepare(
     "UPDATE orders SET proof_image_key = ?, status = 'HANDOVER_READY', updated_at = ? WHERE id = ? AND status = 'PAID_LOCKED'"
-  ).bind(imageKey, now(), id).run();
+  )
+    .bind(imageKey, now(), id)
+    .run();
+  const changes = res && res.meta ? res.meta.changes : 0;
+  if (changes !== 1) return err('Order state changed', 409);
+
   const updated = await getOrder(env, id);
-  return json({ order: updated }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user) });
 }
 
 // POST /api/orders/:id/confirm-handover   (worker only)
@@ -400,49 +521,71 @@ async function handleConfirmHandover(request, env, url, user, id) {
   if (order.status !== 'HANDOVER_READY') return err('Order must be HANDOVER_READY', 409);
 
   const body = await readJson(request);
-  const otp = String(body && body.otp || '');
+  const otp = String((body && body.otp) || '').trim();
   if (!otp) return err('OTP required', 400);
   if (!order.handover_otp_hash || !(await otpMatches(otp, order.handover_otp_hash))) {
     return err('Invalid handover OTP', 400);
   }
 
-  const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
-  await env.DB.prepare(
+  const res = await env.DB.prepare(
     "UPDATE orders SET status = 'COMPLETED', updated_at = ? WHERE id = ? AND status = 'HANDOVER_READY'"
-  ).bind(now(), id).run();
+  )
+    .bind(now(), id)
+    .run();
+  const changes = res && res.meta ? res.meta.changes : 0;
+  if (changes !== 1) return err('Order state changed', 409);
 
+  const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
   if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID && order.gateway_payment_id) {
     const worker = await getUserById(env, order.worker_id);
     try {
-      await releaseHoldToWorker(env, worker && worker.gateway_account_id, order.amount_inr - order.platform_fee_inr, id);
+      await releaseHoldToWorker(
+        env,
+        worker && worker.gateway_account_id,
+        order.amount_inr - order.platform_fee_inr,
+        id,
+        order.gateway_payment_id
+      );
     } catch (e) {
-      console.error('Route transfer failed', e);
+      console.error('Route transfer release failed', e);
     }
   }
   const updated = await getOrder(env, id);
-  return json({ order: updated }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user) });
 }
+
 // POST /api/orders/:id/cancel
 async function handleCancelOrder(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
-  if (order.status === 'COMPLETED' || order.status === 'CANCELLED') return err('Order cannot be cancelled', 409);
-
-  if (order.status === 'OPEN' || order.status === 'ACCEPTED') {
-    await env.DB.prepare(
-      "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('OPEN', 'ACCEPTED')"
-    ).bind(now(), id).run();
-    const updated = await getOrder(env, id);
-    return json({ order: updated }, 200, corsHeaders(request));
+  if (order.status === 'COMPLETED' || order.status === 'CANCELLED' || order.status === 'DISPUTED') {
+    return err('Order cannot be cancelled', 409);
   }
 
-  await env.DB.prepare("UPDATE orders SET status = 'DISPUTED', updated_at = ? WHERE id = ?").bind(now(), id).run();
+  if (order.status === 'OPEN' || order.status === 'ACCEPTED') {
+    if (!isCustomer(user, order) && user.role !== 'ADMIN') {
+      return err('Only the customer can cancel before payment', 403);
+    }
+    await env.DB.prepare(
+      "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('OPEN', 'ACCEPTED')"
+    )
+      .bind(now(), id)
+      .run();
+    const updated = await getOrder(env, id);
+    return json({ order: sanitizeOrder(updated, user) });
+  }
+
+  await env.DB.prepare("UPDATE orders SET status = 'DISPUTED', updated_at = ? WHERE id = ?")
+    .bind(now(), id)
+    .run();
   await env.DB.prepare(
     'INSERT INTO reports (id, order_id, reporter_id, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(uuid(), id, user.id, 'Cancellation requested after payment - refund/dispute review', 'OPEN', now()).run();
+  )
+    .bind(uuid(), id, user.id, 'Cancellation requested after payment - refund/dispute review', 'OPEN', now())
+    .run();
   const updated = await getOrder(env, id);
-  return json({ order: updated, routedToDispute: true }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user), routedToDispute: true });
 }
 
 // POST /api/orders/:id/dispute
@@ -451,13 +594,23 @@ async function handleDispute(request, env, url, user, id) {
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
   if (order.status === 'DISPUTED') return err('Already disputed', 409);
+  if (!['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status)) {
+    return err('Disputes can only be raised on active paid orders', 409);
+  }
 
-  await env.DB.prepare("UPDATE orders SET status = 'DISPUTED', updated_at = ? WHERE id = ?").bind(now(), id).run();
+  const body = await readJson(request);
+  const reason = String((body && body.reason) || '').trim() || 'Dispute raised by order participant';
+
+  await env.DB.prepare("UPDATE orders SET status = 'DISPUTED', updated_at = ? WHERE id = ?")
+    .bind(now(), id)
+    .run();
   await env.DB.prepare(
     'INSERT INTO reports (id, order_id, reporter_id, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(uuid(), id, user.id, 'Dispute raised by order participant', 'OPEN', now()).run();
+  )
+    .bind(uuid(), id, user.id, reason.slice(0, 500), 'OPEN', now())
+    .run();
   const updated = await getOrder(env, id);
-  return json({ order: updated }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user) });
 }
 
 // GET /api/orders/:id/messages
@@ -466,26 +619,31 @@ async function handleGetMessages(request, env, url, user, id) {
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
 
-  const after = url.searchParams.get('after');
-  const limit = Math.min(Number(url.searchParams.get('limit') || 50), 100);
-  let q = 'SELECT * FROM messages WHERE order_id = ?';
+  const afterRaw = url.searchParams.get('after');
+  const after = afterRaw !== null ? Number(afterRaw) : null;
+  const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit') || 50)), 100);
+
+  let q =
+    'SELECT m.id, m.order_id, m.sender_id, m.body, m.image_key, m.created_at, u.display_name AS sender_name ' +
+    'FROM messages m LEFT JOIN users u ON m.sender_id = u.id WHERE m.order_id = ?';
   const params = [id];
-  if (after) {
-    q += ' AND created_at > ?';
+  if (after !== null && Number.isFinite(after) && after > 0) {
+    q += ' AND m.created_at > ?';
     params.push(after);
   }
-  q += ' ORDER BY created_at ASC LIMIT ?';
+  q += ' ORDER BY m.created_at ASC LIMIT ?';
   params.push(limit);
 
   const res = await env.DB.prepare(q).bind(...params).all();
   const messages = (res.results || []).map((m) => ({
     id: m.id,
     sender_id: m.sender_id,
+    sender_name: m.sender_name || 'Student',
     body: m.body,
     image_key: m.image_key,
     created_at: m.created_at,
   }));
-  return json({ messages }, 200, corsHeaders(request));
+  return json({ messages });
 }
 
 // POST /api/orders/:id/messages
@@ -494,58 +652,68 @@ async function handlePostMessage(request, env, url, user, id) {
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
   if (!['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status)) {
-    return err('Chat only available after payment is locked', 403);
+    return err('Chat is only active after payment is locked and before completion', 403);
   }
 
   const body = await readJson(request);
-  let text = String(body && body.body || '');
-  if (!text && !(body && body.image_key)) return err('Message or image required', 400);
+  let text = String((body && body.body) || '').trim();
+  const imageKey = body && body.image_key ? String(body.image_key).trim() : null;
+  if (!text && !imageKey) return err('Message or image required', 400);
 
-  if (hasOffPlatformContact(text)) {
+  if (text && hasOffPlatformContact(text)) {
     text = maskChatBody(text);
+  }
+  if (imageKey && orderIdFromKey(imageKey) !== id) {
+    return err('Image does not belong to this order', 400);
   }
 
   const msgId = uuid();
-  const imageKey = body && body.image_key ? String(body.image_key) : null;
-  if (imageKey && orderIdFromKey(imageKey) !== id) return err('Image does not belong to this order', 400);
-
+  const createdAt = now();
   await env.DB.prepare(
     'INSERT INTO messages (id, order_id, sender_id, body, image_key, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(msgId, id, user.id, text, imageKey, now()).run();
+  )
+    .bind(msgId, id, user.id, text || null, imageKey, createdAt)
+    .run();
 
-  const sender = await getUserById(env, user.id);
   return json(
     {
       id: msgId,
       sender_id: user.id,
-      sender_name: sender ? sender.display_name : 'You',
-      body: text,
+      sender_name: user.display_name || 'You',
+      body: text || null,
       image_key: imageKey,
-      created_at: now(),
+      created_at: createdAt,
     },
-    201,
-    corsHeaders(request)
+    201
   );
 }
+
 // POST /api/images/upload
 async function handleUploadImage(request, env, url, user) {
   const rl = imageRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
   const body = await readJson(request);
   if (!body || !body.order_id || !body.data) return err('order_id and data required', 400);
+
   const order = await getOrder(env, body.order_id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
 
   let bytes;
   try {
-    bytes = Uint8Array.from(atob(body.data), (c) => c.charCodeAt(0));
+    const bin = atob(String(body.data));
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   } catch {
-    return err('Invalid image data', 400);
+    return err('Invalid base64 image data', 400);
   }
 
-  const result = await uploadImage(env, order.id, bytes, body.file_name || 'image');
-  return json({ key: result.key, content_type: result.contentType, size: result.size }, 200, corsHeaders(request));
+  try {
+    const result = await uploadImage(env, order.id, bytes, body.file_name || 'image');
+    return json({ key: result.key, content_type: result.contentType, size: result.size });
+  } catch (e) {
+    return err(e.message || 'Invalid image', e.status || 400);
+  }
 }
 
 // GET /api/images/:key
@@ -561,22 +729,26 @@ async function handleGetImage(request, env, url, user, key) {
   return new Response(obj.body, {
     status: 200,
     headers: {
-      'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
+      'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream',
       'Cache-Control': 'private, max-age=300',
-      ...corsHeaders(request),
     },
   });
 }
 
 // GET /api/admin/disputes
-async function handleAdminDisputes(request, env, url, user) {
+async function handleAdminDisputes(request, env) {
   const orders = await env.DB.prepare(
-    "SELECT * FROM orders WHERE status = 'DISPUTED' ORDER BY updated_at DESC LIMIT 100"
+    "SELECT o.*, c.display_name AS customer_name, w.display_name AS worker_name " +
+      "FROM orders o " +
+      "LEFT JOIN users c ON o.customer_id = c.id " +
+      "LEFT JOIN users w ON o.worker_id = w.id " +
+      "WHERE o.status = 'DISPUTED' ORDER BY o.updated_at DESC LIMIT 100"
   ).all();
   const reports = await env.DB.prepare(
-    "SELECT * FROM reports WHERE status = 'OPEN' ORDER BY created_at DESC LIMIT 100"
+    "SELECT r.*, u.display_name AS reporter_name FROM reports r LEFT JOIN users u ON r.reporter_id = u.id WHERE r.status = 'OPEN' ORDER BY r.created_at DESC LIMIT 100"
   ).all();
-  return json({ disputes: orders.results || [], reports: reports.results || [] }, 200, corsHeaders(request));
+  const safeDisputes = (orders.results || []).map((o) => sanitizeOrder(o, null));
+  return json({ disputes: safeDisputes, reports: reports.results || [] });
 }
 
 // POST /api/admin/orders/:id/resolve
@@ -587,41 +759,52 @@ async function handleAdminResolve(request, env, url, user, id) {
 
   const body = await readJson(request);
   const action = body && body.action;
-  const note = String(body && body.note || '');
+  const note = String((body && body.note) || '').trim();
+  const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
 
   if (action === 'release') {
-    await env.DB.prepare("UPDATE orders SET status = 'COMPLETED', updated_at = ? WHERE id = ?").bind(now(), id).run();
-    const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
+    await env.DB.prepare("UPDATE orders SET status = 'COMPLETED', updated_at = ? WHERE id = ?")
+      .bind(now(), id)
+      .run();
     if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID) {
-      const worker = await getUserById(env, order.worker_id);
+      const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
       try {
-        await releaseHoldToWorker(env, worker && worker.gateway_account_id, order.amount_inr - order.platform_fee_inr, id);
-      } catch {}
+        await releaseHoldToWorker(
+          env,
+          worker && worker.gateway_account_id,
+          order.amount_inr - order.platform_fee_inr,
+          id,
+          order.gateway_payment_id
+        );
+      } catch (e) {
+        console.error('Admin release failed', e);
+      }
     }
   } else if (action === 'refund') {
-    await env.DB.prepare("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?").bind(now(), id).run();
-    const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
+    await env.DB.prepare("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?")
+      .bind(now(), id)
+      .run();
     if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID && order.gateway_payment_id) {
       try {
         await triggerRefund(env, order.gateway_payment_id, order.amount_inr);
-      } catch {}
+      } catch (e) {
+        console.error('Admin refund failed', e);
+      }
     }
   } else {
-    return err('Invalid action', 400);
+    return err('Invalid action (expected release or refund)', 400);
   }
 
-  await env.DB.prepare('UPDATE reports SET status = ?, admin_note = ? WHERE order_id = ? AND status = ?').bind('RESOLVED', note, id, 'OPEN').run();
+  await env.DB.prepare('UPDATE reports SET status = ?, admin_note = ? WHERE order_id = ? AND status = ?')
+    .bind('RESOLVED', note, id, 'OPEN')
+    .run();
   const updated = await getOrder(env, id);
-  return json({ order: updated }, 200, corsHeaders(request));
+  return json({ order: sanitizeOrder(updated, user) });
 }
+
 // ---------------------------------------------------------------------------
 // API dispatcher
 // ---------------------------------------------------------------------------
-// Order id from paths like /api/orders/:id or /api/orders/:id/:action
-function orderIdFromPath(pathname) {
-  const m = pathname.match(/^\/api\/orders\/([^/]+)(\/.*)?$/);
-  return m ? m[1] : null;
-}
 
 async function handleApi(request, env, url, user) {
   const path = url.pathname;
@@ -630,22 +813,23 @@ async function handleApi(request, env, url, user) {
   const resource = seg[0];
 
   // ---- public routes (no session) ----
-  if (resource === 'auth') {
-    const action = seg[1];
-    if (action === 'request-otp' && method === 'POST') return handleRequestOtp(request, env);
-    if (action === 'verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
+  if (resource === 'health' && seg.length === 1 && method === 'GET') {
+    return handleHealth(env);
   }
-  if (resource === 'webhooks' && seg[1] === 'razorpay' && method === 'POST') {
+  if (resource === 'auth' && seg.length === 2) {
+    if (seg[1] === 'request-otp' && method === 'POST') return handleRequestOtp(request, env);
+    if (seg[1] === 'verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
+  }
+  if (resource === 'webhooks' && seg[1] === 'razorpay' && seg.length === 2 && method === 'POST') {
     return handleRazorpayWebhook(request, env);
   }
 
   if (!user) return err('Authentication required', 401);
 
   // ---- auth routes (session required) ----
-  if (resource === 'auth') {
-    const action = seg[1];
-    if (action === 'logout' && method === 'POST') return handleLogout(request, env, url, user);
-    if (action === 'me' && method === 'GET') return handleMe(request, env, url, user);
+  if (resource === 'auth' && seg.length === 2) {
+    if (seg[1] === 'logout' && method === 'POST') return handleLogout(request, env);
+    if (seg[1] === 'me' && method === 'GET') return handleMe(request, env, url, user);
     return err('Not found', 404);
   }
 
@@ -654,24 +838,26 @@ async function handleApi(request, env, url, user) {
     if (seg.length === 1) {
       if (method === 'GET') return handleListOrders(request, env, url, user);
       if (method === 'POST') return handleCreateOrder(request, env, url, user);
+      return err('Method not allowed', 405);
     }
-    if (seg.length === 2 && method === 'GET') return handleGetOrder(request, env, url, user);
-    if (seg.length === 3 && method === 'POST') {
-      const id = orderIdFromPath(path);
+    if (seg.length === 2 && method === 'GET') {
+      return handleGetOrder(request, env, url, user, seg[1]);
+    }
+    if (seg.length === 3) {
+      const id = seg[1];
       const action = seg[2];
-      if (action === 'accept') return handleAcceptOrder(request, env, url, user, id);
-      if (action === 'pay') return handlePayOrder(request, env, url, user, id);
-      if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
-      if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
-      if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);
-      if (action === 'dispute') return handleDispute(request, env, url, user, id);
       if (action === 'messages') {
-        if (seg.length === 3) {
-          // /api/orders/:id/messages
-          const id2 = orderIdFromPath(path);
-          if (method === 'GET') return handleGetMessages(request, env, url, user, id2);
-          if (method === 'POST') return handlePostMessage(request, env, url, user, id2);
-        }
+        if (method === 'GET') return handleGetMessages(request, env, url, user, id);
+        if (method === 'POST') return handlePostMessage(request, env, url, user, id);
+        return err('Method not allowed', 405);
+      }
+      if (method === 'POST') {
+        if (action === 'accept') return handleAcceptOrder(request, env, url, user, id);
+        if (action === 'pay') return handlePayOrder(request, env, url, user, id);
+        if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
+        if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
+        if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);
+        if (action === 'dispute') return handleDispute(request, env, url, user, id);
       }
     }
     return err('Not found', 404);
@@ -679,9 +865,18 @@ async function handleApi(request, env, url, user) {
 
   // ---- images ----
   if (resource === 'images') {
-    if (seg.length === 2 && seg[1] === 'upload' && method === 'POST') return handleUploadImage(request, env, url, user);
-    if (seg.length === 2 && seg[1] !== 'upload' && method === 'GET') {
-      return handleGetImage(request, env, url, user, seg[1]);
+    if (seg.length === 2 && seg[1] === 'upload' && method === 'POST') {
+      return handleUploadImage(request, env, url, user);
+    }
+    if (seg.length >= 2 && seg[1] !== 'upload' && method === 'GET') {
+      const rawKey = seg.slice(1).join('/');
+      let key;
+      try {
+        key = decodeURIComponent(rawKey);
+      } catch {
+        return err('Invalid image key', 400);
+      }
+      return handleGetImage(request, env, url, user, key);
     }
     return err('Not found', 404);
   }
@@ -701,25 +896,31 @@ async function handleApi(request, env, url, user) {
 }
 
 // ---------------------------------------------------------------------------
-// Static frontend (served same-origin so HttpOnly cookies work in dev & prod)
-// ---------------------------------------------------------------------------
-// Worker entry (API-only; frontend served on Cloudflare Pages)
+// Worker entry (API-only; frontend served statically on Vercel)
 // ---------------------------------------------------------------------------
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const method = request.method;
 
     if (method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders(request) });
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
 
     if (url.pathname.startsWith('/api/')) {
-      if (url.pathname === '/api/webhooks/razorpay') {
-        return handleApi(request, env, url, null);
+      try {
+        const isPublic =
+          url.pathname === '/api/health' ||
+          url.pathname === '/api/auth/request-otp' ||
+          url.pathname === '/api/auth/verify-otp' ||
+          url.pathname === '/api/webhooks/razorpay';
+        const { user } = isPublic ? { user: null } : await getRequestUser(request, env);
+        const resp = await handleApi(request, env, url, user);
+        return withCors(resp, request, env);
+      } catch (e) {
+        console.error('Unhandled Worker error:', e);
+        return withCors(err('Internal server error', 500), request, env);
       }
-      const { user } = await getRequestUser(request, env);
-      return handleApi(request, env, url, user);
     }
 
     return new Response('Not found', { status: 404 });

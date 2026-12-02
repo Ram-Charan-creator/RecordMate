@@ -17,268 +17,581 @@
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .otp-box{display:inline-flex;gap:.5rem;}
-  .otp-input{width:2.5rem;height:2.5rem;border:1px solid #e5e7eb;border-radius:.5rem;text-align:center;font-size:1.125rem;font-weight:700;letter-spacing:0.5em;color:#111827;background:#fff;}
-  .msg{padding:.5rem .75rem;border-radius:.5rem;max-width:80%;font-size:.9rem;}
+  .otp-input{width:2.5rem;height:2.5rem;border:1px solid #e5e7eb;border-radius:.5rem;text-align:center;font-size:1.125rem;font-weight:700;color:#111827;background:#fff;}
+  .msg{padding:.5rem .75rem;border-radius:.5rem;max-width:80%;font-size:.9rem;word-break:break-word;}
   .msg.me{background:#F97316;color:#fff;margin-left:auto;border-bottom-right-radius:0;}
   .msg.them{background:#F9FAFB;border:1px solid #e5e7eb;margin-right:auto;border-bottom-left-radius:0;}
   .hidden{display:none;}
-  .readonly{border:1px dashed #e5e7eb;background:#fafafa;border-radius:.5rem;padding:.75rem;text-align:center;color:#6b7280;text-sm;}
+  .readonly{border:1px dashed #e5e7eb;background:#fafafa;border-radius:.5rem;padding:.5rem .75rem;text-align:center;color:#6b7280;}
 </style>
-<script>
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    window.__API_BASE__ = 'http://localhost:8787';
-  }
-</script>
 </head>
 <body class="min-h-screen flex flex-col">
 
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-30">
   <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-    <a href="dashboard.html" class="flex items-center gap-2">
+    <a href="/dashboard.html" class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
     </a>
     <div class="flex items-center gap-3">
       <span id="ordUser" class="text-sm text-gray-600 hidden"></span>
-      <a href="/" class="text-sm text-orange-600 hover:underline">Logout</a>
+      <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
     </div>
   </div>
 </nav>
 
-<main class="flex-1 max-w-5xl mx-auto px-4 py-6">
-  <a href="dashboard.html" class="text-sm text-gray-500 mb-4 inline-block hover:text-orange-600">&larr; Back to workspace</a>
+<main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+  <a href="/dashboard.html" class="text-sm text-gray-500 mb-4 inline-block hover:text-orange-600">&larr; Back to workspace</a>
   <div id="orderError" class="hidden bg-red-50 border border-red-200 text-red-800 text-sm p-3 rounded mb-4"></div>
+
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
     <div class="lg:col-span-4 space-y-4">
       <div class="card">
-        <div class="flex justify-between items-start mb-2">
+        <div class="flex justify-between items-start gap-2 mb-2">
           <h2 id="ordTitle" class="font-bold text-lg text-gray-900">Loading...</h2>
-          <span id="ordStatusBadge" class="badge text-gray-700 bg-gray-100">--</span>
+          <span id="ordStatusBadge" class="badge text-gray-700 bg-gray-100 shrink-0">--</span>
         </div>
         <p id="ordDesc" class="text-sm text-gray-600 mb-3"></p>
         <div class="space-y-2 text-sm">
           <div class="flex justify-between"><span class="text-gray-500">Category</span><span id="ordCategory" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Amount</span><span id="ordAmount" class="font-bold">--</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">Platform fee</span><span id="ordFee" class="text-gray-500">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Platform fee (12%)</span><span id="ordFee" class="text-gray-500">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Worker receives</span><span id="ordWorkerPayout" class="text-gray-500">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Handover spot</span><span id="ordSpot" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Deadline</span><span id="ordDeadline" class="font-medium">--</span></div>
         </div>
-        <div class="mt-3 pt-3 border-t border-gray-100">
+        <div class="mt-3 pt-3 border-t border-gray-100 text-sm">
           <div class="text-xs text-gray-500 mb-1">Customer</div>
           <div id="ordCustomer" class="font-medium">--</div>
           <div class="text-xs text-gray-500 mb-1 mt-2">Worker</div>
           <div id="ordWorker" class="font-medium">--</div>
         </div>
       </div>
+
       <div class="card">
         <div class="text-xs font-semibold text-gray-500 uppercase mb-3 tracking-wider">Order status</div>
-        <div id="ordStepper" class="flex items-center gap-1"></div>
+        <div id="ordStepper" class="flex items-start justify-between gap-1 text-center"></div>
       </div>
+
       <div id="ordOtpCard" class="hidden card border-orange-200 bg-orange-50">
         <div class="text-xs font-semibold text-orange-800 mb-2">Your handover OTP</div>
-        <div class="flex items-center gap-2">
-          <span id="ordOtp" class="text-2xl font-mono font-bold text-orange-800">-- --</span>
-          <button id="btnCopyOtp" class="text-xs text-orange-600 hover:underline">Copy</button>
+        <div class="flex items-center gap-3">
+          <span id="ordOtp" class="text-2xl font-mono font-bold text-orange-800 tracking-widest">------</span>
+          <button id="btnCopyOtp" type="button" class="text-xs text-orange-600 hover:underline font-medium">Copy</button>
         </div>
-        <p class="text-xs text-orange-700 mt-2">Show this to the worker at the handover spot.</p>
+        <p class="text-xs text-orange-700 mt-2">Share this 6-digit OTP with the worker only after inspecting your record at the handover spot.</p>
       </div>
+
+      <div id="ordUploadedProofCard" class="hidden card space-y-2">
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Completion proof</div>
+        <img id="ordProofImageView" class="rounded-lg border border-gray-200 max-h-56 w-full object-contain cursor-pointer bg-gray-50" alt="Completion proof">
+      </div>
+
       <div id="ordConfirmCard" class="hidden card space-y-3">
-        <div class="text-xs font-semibold text-gray-500 mb-2">Confirm physical handover</div>
-        <div>Enter the 6-digit OTP shown by the customer:</div>
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Confirm physical handover</div>
+        <div class="text-sm text-gray-600">Enter the 6-digit OTP shown by the customer:</div>
         <div class="otp-box" id="ordOtpInputs"></div>
-        <input id="ordOtpHidden" type="text" maxlength="6" class="input hidden" aria-label="handover otp">
-        <button id="btnConfirmHandover" class="btn-primary text-sm py-2 w-full disabled:opacity-60 disabled:cursor-not-allowed">Confirm handover</button>
-        <p id="ordConfirmMsg" class="text-xs min-h-[1.2rem]"></p>
+        <button id="btnConfirmHandover" type="button" class="btn-primary text-sm py-2 w-full">Confirm handover</button>
+        <p id="ordConfirmMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
       </div>
+
       <div id="ordProofCard" class="hidden card space-y-3">
-        <div class="text-xs font-semibold text-gray-500 mb-2">Upload completion proof</div>
-        <label class="block border border-dashed border-gray-300 rounded-lg p-4 text-center text-sm text-gray-600 cursor-pointer" id="ordProofLabel">
-          <input type="file" id="ordProofFile" class="hidden" accept="image/*">
-          Choose proof image (photo of handover)
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Upload completion proof</div>
+        <label class="block border border-dashed border-gray-300 rounded-lg p-4 text-center text-sm text-gray-600 cursor-pointer hover:border-orange-400" id="ordProofLabel">
+          <input type="file" id="ordProofFile" class="hidden" accept="image/jpeg,image/png,image/webp">
+          <span id="ordProofLabelText">Choose proof photo (JPEG/PNG/WebP)</span>
         </label>
-        <button id="btnMarkReady" class="btn-primary text-sm py-2 w-full disabled:opacity-60 disabled:cursor-not-allowed" disabled>Mark ready for handover</button>
-        <p id="ordProofMsg" class="text-xs min-h-[1.2rem]"></p>
         <div id="ordProofPreview" class="mt-2"></div>
+        <button id="btnMarkReady" type="button" class="btn-primary text-sm py-2 w-full" disabled>Mark ready for handover</button>
+        <p id="ordProofMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
       </div>
+
       <div id="ordActions" class="space-y-2"></div>
-      <div class="mt-4">
-        <button id="btnDispute" class="w-full border border-red-200 rounded-lg py-2 text-sm text-red-700 hover:bg-red-50 flex items-center justify-center gap-2">
-          <span>&#x1F6A7;</span> Dispute &amp; report
+
+      <div>
+        <button id="btnDispute" type="button" class="hidden w-full border border-red-200 rounded-lg py-2 text-sm text-red-700 hover:bg-red-50 flex items-center justify-center gap-2">
+          <span>Dispute &amp; report</span>
         </button>
       </div>
     </div>
+
     <div class="lg:col-span-8">
       <div class="card">
         <div class="flex justify-between items-center mb-3 border-b border-gray-100 pb-2">
           <div>
             <div class="font-semibold text-gray-900">Order chat</div>
-            <div id="ordChatStatus" class="text-xs text-gray-500">Private &bull; messages are filtered</div>
+            <div id="ordChatStatus" class="text-xs text-gray-500">Private &bull; phone numbers, UPI IDs &amp; URLs are masked</div>
           </div>
-          <span id="ordChatLock" class="hidden readonly px-3 py-1 text-xs">Chat is read-only (order completed/cancelled)</span>
+          <span id="ordChatLock" class="hidden readonly text-xs">Chat is locked</span>
         </div>
         <div id="ordChatList" class="h-[420px] overflow-y-auto pr-2 mb-3 space-y-2">
           <div class="text-center py-4 text-sm text-gray-500">No messages yet.</div>
         </div>
+        <div id="ordChatAttachment" class="hidden text-xs text-green-700 bg-green-50 border border-green-200 rounded px-2.5 py-1.5 mb-2 flex items-center justify-between">
+          <span id="ordChatAttachmentLabel">Image attached</span>
+          <button id="ordChatAttachmentClear" type="button" class="text-red-600 hover:underline">Remove</button>
+        </div>
         <div id="ordChatComposer" class="border-t border-gray-100 pt-3 flex gap-2">
           <input id="ordChatInput" type="text" class="input flex-1" placeholder="Type a message..." disabled>
-          <button id="ordChatImage" class="btn-ghost text-sm py-1.5 px-3" disabled>Image</button>
-          <button id="ordChatSend" class="btn-primary text-sm py-1.5 px-4" disabled>Send</button>
+          <button id="ordChatImage" type="button" class="btn-ghost text-sm py-1.5 px-3" disabled>Image</button>
+          <button id="ordChatSend" type="button" class="btn-primary text-sm py-1.5 px-4" disabled>Send</button>
         </div>
       </div>
     </div>
   </div>
 </main>
+
+<script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
 <script>
-const el=(id)=>document.getElementById(id);
-const params=new URLSearchParams(location.search);
-const orderId=params.get('id');
-if(!orderId){ location.href='dashboard.html'; }
-let currentUser=null, order=null, chatPollTimer=null, lastMsgAt=0;
-let proofFileKey=null, confirmOtp='';
-async function init(){
-  currentUser=await me();
-  if(!currentUser){ location.href='/'; return; }
-  el('ordUser').textContent=currentUser.display_name; el('ordUser').classList.remove('hidden');
-  await loadOrder(); render(); startChatPoll();
-  el('ordChatSend').onclick=sendChatMessage;
-  el('ordChatInput').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendChatMessage(); });
-  el('ordChatImage').onclick=async ()=>{
-    const input=document.createElement('input'); input.type='file'; input.accept='image/*';
-    input.onchange=async ()=>{
-      const f=input.files[0]; if(!f) return;
-      const r=await uploadImage(f, orderId);
-      if(r&&r.ok){ proofFileKey=r.key; el('ordProofPreview').innerHTML='<div class="text-xs text-green-600">Image attached</div>'; }
-      else alert(r&&r.data&&r.data.error?'Upload failed':'Upload failed');
+const el = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const orderId = params.get('id');
+if (!orderId) {
+  window.location.href = '/dashboard.html';
+}
+
+let currentUser = null;
+let order = null;
+let chatPollTimer = null;
+let lastMsgAt = 0;
+const renderedMsgIds = new Set();
+let proofUploadKey = null;
+let chatImageKey = null;
+let confirmOtp = '';
+
+async function init() {
+  currentUser = await me();
+  if (!currentUser) {
+    window.location.href = '/';
+    return;
+  }
+  el('ordUser').textContent = currentUser.display_name;
+  el('ordUser').classList.remove('hidden');
+  el('btnLogout').onclick = logout;
+
+  await loadOrder();
+  render();
+  await loadInitialMessages();
+  startChatPoll();
+
+  el('ordChatSend').onclick = sendChatMessage;
+  el('ordChatInput').addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') sendChatMessage();
+  });
+
+  el('ordChatImage').onclick = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp';
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      el('ordChatImage').disabled = true;
+      el('ordChatImage').textContent = '...';
+      const r = await uploadImage(f, orderId);
+      el('ordChatImage').disabled = false;
+      el('ordChatImage').textContent = 'Image';
+      if (r && r.ok) {
+        chatImageKey = r.key;
+        el('ordChatAttachmentLabel').textContent = `Attached: ${f.name}`;
+        el('ordChatAttachment').classList.remove('hidden');
+      } else {
+        alert((r && r.error) || 'Upload failed');
+      }
     };
     input.click();
   };
-  el('btnAccept')&&(el('btnAccept').onclick=async ()=>{
-    const r=await acceptOrder(orderId);
-    if(r&&r.ok){ await loadOrder(); render(); }
-    else alert(r&&r.data&&r.data.error?'Accept failed':'Accept failed');
-  });
-  el('btnPay')&&(el('btnPay').onclick=async ()=>{
-    const r=await payOrder(orderId);
-    if(r&&r.ok){ await loadOrder(); render(); }
-    else alert(r&&r.data&&r.data.error?'Pay failed':'Pay failed');
+
+  el('ordChatAttachmentClear').onclick = () => {
+    chatImageKey = null;
+    el('ordChatAttachment').classList.add('hidden');
+  };
+
+  el('ordProofFile').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    el('ordProofMsg').textContent = '';
+    el('ordProofLabelText').textContent = 'Uploading...';
+    el('btnMarkReady').disabled = true;
+    const r = await uploadImage(f, orderId);
+    if (r && r.ok) {
+      proofUploadKey = r.key;
+      el('ordProofLabelText').textContent = `Uploaded: ${f.name}`;
+      el('btnMarkReady').disabled = false;
+      const preview = el('ordProofPreview');
+      preview.innerHTML = '';
+      const img = document.createElement('img');
+      img.className = 'rounded border border-gray-200 max-h-40 w-full object-contain cursor-pointer';
+      preview.appendChild(img);
+      renderProtectedImage(img, r.key);
+    } else {
+      el('ordProofLabelText').textContent = 'Choose proof photo (JPEG/PNG/WebP)';
+      el('ordProofMsg').textContent = (r && r.error) || 'Upload failed';
+    }
   });
 }
-async function loadOrder(){
-  const r=await getOrder(orderId);
-  if(!r||!r.ok){ el('orderError').classList.remove('hidden'); el('orderError').textContent='Order not found or access denied.'; return; }
-  order=r.data.order;
+
+async function loadOrder() {
+  const r = await getOrder(orderId);
+  if (!r || !r.ok || !r.data || !r.data.order) {
+    el('orderError').classList.remove('hidden');
+    el('orderError').textContent = (r && r.data && r.data.error) || 'Order not found or access denied.';
+    return false;
+  }
+  order = r.data.order;
+  return true;
 }
-function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));}
-function spotLabel(s){return s.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());}
-function catLabel(s){return s.charAt(0)+s.slice(1).toLowerCase().replace(/_/g,' ');}
-function statusOrder(s){const oo=['OPEN','ACCEPTED','PAID_LOCKED','HANDOVER_READY','COMPLETED','CANCELLED','DISPUTED'];return oo.indexOf(s);}
-function render(){
-  if(!order) return;
-  const meIsCustomer=order.customer_id===currentUser.id;
-  const meIsWorker=order.worker_id===currentUser.id;
-  el('ordTitle').textContent=order.title;
-  el('ordDesc').textContent=order.description;
-  el('ordStatusBadge').textContent=order.status.replace(/_/g,' ');
-  el('ordStatusBadge').className='badge '+(order.status==='COMPLETED'?'text-green-700 bg-green-100':order.status==='CANCELLED'?'text-red-700 bg-red-100':order.status==='DISPUTED'?'text-gray-700 bg-gray-100':'text-gray-700 bg-gray-100');
-  el('ordCategory').textContent=catLabel(order.category);
-  el('ordAmount').textContent=money(order.amount_inr);
-  el('ordFee').textContent=money(order.platform_fee_inr);
-  el('ordWorkerPayout').textContent=money(order.amount_inr-order.platform_fee_inr);
-  el('ordSpot').textContent=spotLabel(order.handover_spot);
-  el('ordDeadline').textContent=relativeTime(order.deadline_at);
-  el('ordCustomer').textContent=order.customer_name||'You';
-  el('ordWorker').textContent=order.worker_name||(meIsWorker?'You':'Not assigned');
-  const steps=['OPEN','ACCEPTED','PAID_LOCKED','HANDOVER_READY','COMPLETED'];
-  const idx=statusOrder(order.status);
-  el('ordStepper').innerHTML=steps.map((s,i)=>{
-    const done=i<idx, active=i===idx;
-    const cls='w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold border mx-1 '+(done?'bg-green-600 text-white border-green-600':active?'bg-orange-500 text-white border-orange-500':'border-gray-300 text-gray-400');
-    const lc=active?'font-semibold text-gray-900':'text-xs text-gray-500';
-    return `<div class="flex flex-col items-center"><div class="${cls} mb-1">${i+1}</div><div class="${lc}">${s.replace(/_/g,' ')}</div></div>`;
-  }).join('');
-  el('ordOtpCard').hidden=!(meIsCustomer && order.handover_otp && ['PAID_LOCKED','HANDOVER_READY','COMPLETED'].includes(order.status));
-  if(!el('ordOtpCard').hidden) el('ordOtp').textContent=order.handover_otp;
-  el('ordActions').innerHTML='';
-  if(order.status==='OPEN' && !meIsCustomer && !meIsWorker){
-    const b=document.createElement('button'); b.id='btnAccept'; b.className='btn-primary text-sm py-2 w-full'; b.textContent='Accept request';
-    b.onclick=async ()=>{ const r=await acceptOrder(orderId); if(r&&r.ok){ await loadOrder(); render(); } else alert(r&&r.data&&r.data.error?'Accept failed':'Accept failed'); };
+
+function statusIndex(s) {
+  const seq = ['OPEN', 'ACCEPTED', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'];
+  return seq.indexOf(s);
+}
+
+function render() {
+  if (!order) return;
+  const meIsCustomer = order.customer_id === currentUser.id;
+  const meIsWorker = order.worker_id === currentUser.id;
+
+  el('ordTitle').textContent = order.title;
+  el('ordDesc').textContent = order.description;
+  el('ordStatusBadge').textContent = order.status.replace(/_/g, ' ');
+  el('ordStatusBadge').className = 'badge shrink-0 ' + statusBadge(order.status);
+  el('ordCategory').textContent = catLabel(order.category);
+  el('ordAmount').textContent = money(order.amount_inr);
+  el('ordFee').textContent = money(order.platform_fee_inr);
+  el('ordWorkerPayout').textContent = money(order.amount_inr - order.platform_fee_inr);
+  el('ordSpot').textContent = spotLabel(order.handover_spot);
+  el('ordDeadline').textContent = relativeTime(order.deadline_at);
+  el('ordCustomer').textContent = order.customer_name || (meIsCustomer ? 'You' : '--');
+  el('ordWorker').textContent = order.worker_name || (meIsWorker ? 'You' : 'Not assigned');
+
+  const steps = ['OPEN', 'ACCEPTED', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'];
+  const idx = statusIndex(order.status);
+  el('ordStepper').innerHTML = steps
+    .map((s, i) => {
+      const done = idx >= 0 && i < idx;
+      const active = i === idx;
+      const cls =
+        'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold border mx-auto ' +
+        (done
+          ? 'bg-green-600 text-white border-green-600'
+          : active
+          ? 'bg-orange-500 text-white border-orange-500'
+          : 'border-gray-300 text-gray-400');
+      const lc = active ? 'font-semibold text-[10px] text-gray-900' : 'text-[10px] text-gray-500';
+      return `<div class="flex-1 flex flex-col items-center"><div class="${cls} mb-1">${i + 1}</div><div class="${lc}">${s.replace(/_/g, ' ')}</div></div>`;
+    })
+    .join('');
+
+  const showOtp = Boolean(
+    meIsCustomer &&
+      order.handover_otp &&
+      ['PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'].includes(order.status)
+  );
+  el('ordOtpCard').classList.toggle('hidden', !showOtp);
+  if (showOtp) el('ordOtp').textContent = order.handover_otp;
+
+  const showProofView = Boolean(order.proof_image_key);
+  el('ordUploadedProofCard').classList.toggle('hidden', !showProofView);
+  if (showProofView) {
+    renderProtectedImage(el('ordProofImageView'), order.proof_image_key);
+  }
+
+  el('ordActions').innerHTML = '';
+  if (order.status === 'OPEN' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
+    const b = document.createElement('button');
+    b.id = 'btnAccept';
+    b.className = 'btn-primary text-sm py-2 w-full';
+    b.textContent = 'Accept request';
+    b.onclick = async () => {
+      const r = await acceptOrder(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Accept failed');
+      }
+    };
     el('ordActions').appendChild(b);
-  } else if(order.status==='ACCEPTED' && meIsCustomer){
-    const b=document.createElement('button'); b.id='btnPay'; b.className='btn-primary text-sm py-2 w-full'; b.textContent='Pay now';
-    b.onclick=async ()=>{ const r=await payOrder(orderId); if(r&&r.ok){ await loadOrder(); render(); } else alert(r&&r.data&&r.data.error?'Pay failed':'Pay failed'); };
+  } else if (order.status === 'ACCEPTED' && meIsCustomer) {
+    const b = document.createElement('button');
+    b.id = 'btnPay';
+    b.className = 'btn-primary text-sm py-2 w-full';
+    b.textContent = `Pay ${money(order.amount_inr)}`;
+    b.onclick = handlePayClick;
     el('ordActions').appendChild(b);
   }
-  el('btnDispute').onclick=appDispute;
-  el('btnDispute').hidden=!(['PAID_LOCKED','HANDOVER_READY','COMPLETED','DISPUTED','CANCELLED'].includes(order.status));
-  el('ordConfirmCard').hidden=!(meIsWorker && order.status==='HANDOVER_READY');
-  el('ordProofCard').hidden=!(meIsWorker && order.status==='PAID_LOCKED');
-  const locked=order.status==='COMPLETED'||order.status==='CANCELLED';
-  el('ordChatLock').hidden=!locked;
-  el('ordChatInput').disabled=locked; el('ordChatSend').disabled=locked; el('ordChatImage').disabled=locked;
-  if(locked) el('ordChatStatus').textContent='Private &bull; read-only';
+
+  if ((order.status === 'OPEN' || order.status === 'ACCEPTED') && meIsCustomer) {
+    const cb = document.createElement('button');
+    cb.className = 'btn-ghost text-sm py-2 w-full text-red-700 border-red-200 hover:bg-red-50';
+    cb.textContent = 'Cancel request';
+    cb.onclick = async () => {
+      if (!confirm('Cancel this order?')) return;
+      const r = await cancelOrder(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Cancel failed');
+      }
+    };
+    el('ordActions').appendChild(cb);
+  }
+
+  const canDispute = ['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status) && (meIsCustomer || meIsWorker);
+  el('btnDispute').classList.toggle('hidden', !canDispute);
+  el('btnDispute').onclick = appDispute;
+
+  el('ordConfirmCard').classList.toggle('hidden', !(meIsWorker && order.status === 'HANDOVER_READY'));
+  el('ordProofCard').classList.toggle('hidden', !(meIsWorker && order.status === 'PAID_LOCKED'));
+
+  const chatActive = ['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status);
+  el('ordChatLock').classList.toggle('hidden', chatActive);
+  if (!chatActive) {
+    el('ordChatLock').textContent =
+      order.status === 'OPEN' || order.status === 'ACCEPTED'
+        ? 'Chat unlocks after payment'
+        : `Chat is read-only (${order.status.toLowerCase()})`;
+  }
+  el('ordChatInput').disabled = !chatActive;
+  el('ordChatSend').disabled = !chatActive;
+  el('ordChatImage').disabled = !chatActive;
+  el('ordChatStatus').textContent = chatActive
+    ? 'Private • phone numbers, UPI IDs & URLs are masked'
+    : 'Private • read-only';
 }
-async function startChatPoll(){
-  if(chatPollTimer) clearInterval(chatPollTimer);
-  chatPollTimer=setInterval(async ()=>{
-    if(!order) return;
-    const locked=order.status==='COMPLETED'||order.status==='CANCELLED';
-    if(locked){ clearInterval(chatPollTimer); return; }
-    const msgs=await fetchMessages(orderId, lastMsgAt||undefined);
-    renderMessages(msgs);
-  },6000);
-  renderMessages(await fetchMessages(orderId));
+
+async function handlePayClick() {
+  const btn = el('btnPay');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Processing...';
+  }
+  const r = await payOrder(orderId);
+  if (!r || !r.ok) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = `Pay ${money(order.amount_inr)}`;
+    }
+    alert((r && r.data && r.data.error) || 'Payment failed');
+    return;
+  }
+
+  if (r.data && r.data.offline) {
+    await loadOrder();
+    render();
+    return;
+  }
+
+  // Razorpay Route checkout flow
+  if (r.data && r.data.razorpay_order_id) {
+    if (!window.Razorpay) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+    const rzp = new window.Razorpay({
+      key: r.data.key,
+      amount: r.data.amount * 100,
+      currency: r.data.currency || 'INR',
+      name: r.data.name || 'RecordMate',
+      description: r.data.description || order.title,
+      order_id: r.data.razorpay_order_id,
+      prefill: r.data.prefill || {},
+      handler: async () => {
+        // Wait briefly for webhook to lock order
+        for (let i = 0; i < 6; i++) {
+          await new Promise((res) => setTimeout(res, 1500));
+          await loadOrder();
+          if (order && order.status === 'PAID_LOCKED') break;
+        }
+        render();
+      },
+    });
+    rzp.open();
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = `Pay ${money(order.amount_inr)}`;
+    }
+  }
 }
-function renderMessages(msgs){
-  const list=el('ordChatList'); list.innerHTML='';
-  if(!msgs.length){ list.innerHTML='<div class="text-center py-4 text-sm text-gray-500">No messages yet.</div>'; return; }
-  for(const m of msgs){
-    lastMsgAt=Math.max(lastMsgAt,Number(m.created_at));
-    const me=m.sender_id===currentUser.id;
-    const div=document.createElement('div');
-    div.className='msg '+(me?'me':'them');
-    div.innerHTML=escapeHtml(m.body||'')+(m.image_key?`<br><img src="${escapeHtml(imageUrl(m.image_key))}" class="mt-1 rounded max-w-xs cursor-pointer" onclick="window.open('${escapeHtml(imageUrl(m.image_key))}','_blank')">`:'');
-    div.innerHTML+=`<div class="text-[10px] ${me?'text-orange-100':'text-gray-500'} mt-1">${relativeTime(m.created_at)}</div>`;
+
+async function loadInitialMessages() {
+  renderedMsgIds.clear();
+  lastMsgAt = 0;
+  const msgs = await fetchMessages(orderId);
+  renderMessages(msgs, { replace: true });
+}
+
+function startChatPoll() {
+  if (chatPollTimer) clearInterval(chatPollTimer);
+  chatPollTimer = setInterval(async () => {
+    if (!order) return;
+    if (order.status === 'COMPLETED' || order.status === 'CANCELLED') {
+      clearInterval(chatPollTimer);
+      return;
+    }
+    const prevStatus = order.status;
+    await loadOrder();
+    if (order && order.status !== prevStatus) {
+      render();
+    }
+    const msgs = await fetchMessages(orderId, lastMsgAt || undefined);
+    if (msgs.length > 0) {
+      renderMessages(msgs, { replace: false });
+    }
+  }, 6000);
+}
+
+function renderMessages(msgs, { replace = false } = {}) {
+  const list = el('ordChatList');
+  if (replace) {
+    list.innerHTML = '';
+    if (!msgs.length) {
+      list.innerHTML = '<div id="ordChatEmpty" class="text-center py-4 text-sm text-gray-500">No messages yet.</div>';
+      return;
+    }
+  }
+  const emptyEl = document.getElementById('ordChatEmpty');
+  if (emptyEl && msgs.length) emptyEl.remove();
+
+  let added = false;
+  for (const m of msgs) {
+    if (renderedMsgIds.has(m.id)) continue;
+    renderedMsgIds.add(m.id);
+    added = true;
+    lastMsgAt = Math.max(lastMsgAt, Number(m.created_at));
+
+    const isMe = m.sender_id === currentUser.id;
+    const div = document.createElement('div');
+    div.className = 'msg ' + (isMe ? 'me' : 'them');
+
+    if (!isMe && m.sender_name) {
+      const senderEl = document.createElement('div');
+      senderEl.className = 'text-[10px] font-semibold text-gray-500 mb-0.5';
+      senderEl.textContent = m.sender_name;
+      div.appendChild(senderEl);
+    }
+
+    if (m.body) {
+      const textEl = document.createElement('div');
+      textEl.textContent = m.body;
+      div.appendChild(textEl);
+    }
+
+    if (m.image_key) {
+      const img = document.createElement('img');
+      img.className = 'mt-1.5 rounded max-w-xs max-h-60 object-contain cursor-pointer bg-white';
+      img.alt = 'Attachment';
+      div.appendChild(img);
+      renderProtectedImage(img, m.image_key);
+    }
+
+    const timeEl = document.createElement('div');
+    timeEl.className = `text-[10px] ${isMe ? 'text-orange-100' : 'text-gray-500'} mt-1`;
+    timeEl.textContent = relativeTime(m.created_at);
+    div.appendChild(timeEl);
+
     list.appendChild(div);
   }
-  list.scrollTop=list.scrollHeight;
-}
-async function sendChatMessage(){
-  const input=el('ordChatInput'); const text=input.value.trim();
-  if(!text) return;
-  el('ordChatSend').disabled=true;
-  const r=await postMessage(orderId, text, proofFileKey);
-  el('ordChatSend').disabled=false;
-  if(r&&r.ok){ input.value=''; proofFileKey=null; el('ordProofPreview').innerHTML=''; el('ordChatImage').title=''; renderMessages(await fetchMessages(orderId)); }
-  else alert(r&&r.data&&r.data.error?'Send failed':'Send failed');
-}
-window.appDispute=async ()=>{
-  if(!confirm('Raise a dispute? Payout will be held until an admin resolves this.')) return;
-  const r=await disputeOrder(orderId);
-  if(r&&r.ok){ await loadOrder(); render(); }
-  else alert(r&&r.data&&r.data.error?'Dispute failed':'Dispute failed');
-};
-  const box=el('ordOtpInputs');
-  for(let i=0;i<6;i++){
-    const inp=document.createElement('input'); inp.type='text'; inp.maxLength=1; inp.className='otp-input';
-    inp.addEventListener('input',(e)=>{ if(/[0-9]/.test(e.target.value)&&i<5) box.children[i+1].focus(); confirmOtp=Array.from(box.children).map(x=>x.value).join(''); el('ordOtpHidden').value=confirmOtp; });
-    inp.addEventListener('keydown',(e)=>{ if(e.key==='Backspace'&&!inp.value&&i>0) box.children[i-1].focus(); });
-    box.appendChild(inp);
+  if (added) {
+    list.scrollTop = list.scrollHeight;
   }
-  el('btnConfirmHandover').onclick=async ()=>{
-    if(confirmOtp.length!==6){ el('ordConfirmMsg').textContent='Enter 6 digits'; return; }
-    const r=await confirmHandover(orderId, confirmOtp);
-    if(r&&r.ok){ await loadOrder(); render(); }
-    else el('ordConfirmMsg').textContent=r&&r.data&&r.data.error?'Invalid OTP':'Failed';
-  };
-  el('btnMarkReady').onclick=async ()=>{
-    if(!proofFileKey){ el('ordProofMsg').textContent='Upload a proof image first'; return; }
-    const r=await handoverReady(orderId, proofFileKey);
-    if(r&&r.ok){ await loadOrder(); render(); }
-    else el('ordProofMsg').textContent=r&&r.data&&r.data.error?'Failed':'Failed';
-  };
-  el('btnCopyOtp').onclick=()=>{ navigator.clipboard.writeText(el('ordOtp').textContent); el('btnCopyOtp').textContent='Copied!'; setTimeout(()=>el('btnCopyOtp').textContent='Copy',1200); };
-  init();
+}
+
+async function sendChatMessage() {
+  const input = el('ordChatInput');
+  const text = input.value.trim();
+  if (!text && !chatImageKey) return;
+  el('ordChatSend').disabled = true;
+  const r = await postMessage(orderId, text, chatImageKey);
+  el('ordChatSend').disabled = false;
+  if (r && r.ok) {
+    input.value = '';
+    chatImageKey = null;
+    el('ordChatAttachment').classList.add('hidden');
+    const msgs = await fetchMessages(orderId, lastMsgAt || undefined);
+    renderMessages(msgs, { replace: false });
+  } else {
+    alert((r && r.data && r.data.error) || 'Send failed');
+  }
+}
+
+window.appDispute = async () => {
+  const reason = prompt('Describe the issue (payout will stay on hold until admin resolves):', '');
+  if (reason === null) return;
+  const r = await disputeOrder(orderId, reason.trim());
+  if (r && r.ok) {
+    await loadOrder();
+    render();
+  } else {
+    alert((r && r.data && r.data.error) || 'Dispute failed');
+  }
+};
+
+const box = el('ordOtpInputs');
+for (let i = 0; i < 6; i++) {
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.inputMode = 'numeric';
+  inp.maxLength = 1;
+  inp.className = 'otp-input';
+  inp.addEventListener('input', (e) => {
+    const v = e.target.value.replace(/\D/g, '');
+    e.target.value = v.slice(0, 1);
+    if (v && i < 5) box.children[i + 1].focus();
+    confirmOtp = Array.from(box.children).map((x) => x.value).join('');
+  });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !inp.value && i > 0) box.children[i - 1].focus();
+  });
+  box.appendChild(inp);
+}
+
+el('btnConfirmHandover').onclick = async () => {
+  if (confirmOtp.length !== 6) {
+    el('ordConfirmMsg').textContent = 'Enter all 6 digits';
+    return;
+  }
+  el('ordConfirmMsg').textContent = '';
+  const r = await confirmHandover(orderId, confirmOtp);
+  if (r && r.ok) {
+    await loadOrder();
+    render();
+  } else {
+    el('ordConfirmMsg').textContent = (r && r.data && r.data.error) || 'Invalid handover OTP';
+  }
+};
+
+el('btnMarkReady').onclick = async () => {
+  if (!proofUploadKey) {
+    el('ordProofMsg').textContent = 'Upload a proof photo first';
+    return;
+  }
+  el('ordProofMsg').textContent = '';
+  const r = await handoverReady(orderId, proofUploadKey);
+  if (r && r.ok) {
+    await loadOrder();
+    render();
+  } else {
+    el('ordProofMsg').textContent = (r && r.data && r.data.error) || 'Failed to mark ready';
+  }
+};
+
+el('btnCopyOtp').onclick = () => {
+  navigator.clipboard.writeText(el('ordOtp').textContent);
+  el('btnCopyOtp').textContent = 'Copied!';
+  setTimeout(() => {
+    el('btnCopyOtp').textContent = 'Copy';
+  }, 1200);
+};
+
+init();
 </script>
 </body>
 </html>

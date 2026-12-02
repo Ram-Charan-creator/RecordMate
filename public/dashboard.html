@@ -8,42 +8,37 @@
 <style>
   body{font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#FFFFFF;color:#111827}
   .brand{color:#F97316}
-  .btn-primary{background:#F97316;color:#fff;border-radius:.5rem;padding:.6rem 1rem;font-weight:600;}
+  .btn-primary{background:#F97316;color:#fff;border-radius:.5rem;padding:.55rem 1rem;font-weight:600;}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
   .surface{background:#F9FAFB}
   .card{border:1px solid #e5e7eb;background:#fff;border-radius:.75rem;padding:1rem;}
   .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.55rem .85rem;width:100%;outline:none;}
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
-  select.input{appearance:none;background-size:1.1em 1.1em;padding-right:2.2rem;}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40;}
-  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:440px;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
+  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:440px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
   .tab{border-bottom:2px solid transparent;padding-bottom:.5rem;font-weight:600;color:#6b7280;}
   .tab.active{color:#F97316;border-bottom-color:#F97316;}
   .hidden{display:none;}
 </style>
-<script>
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    window.__API_BASE__ = 'http://localhost:8787';
-  }
-</script>
 </head>
 <body class="min-h-screen flex flex-col">
 
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-30">
   <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-2">
+    <a href="/dashboard.html" class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
-    </div>
+    </a>
     <div class="flex items-center gap-3">
+      <a id="navAdmin" href="/admin.html" class="hidden text-sm font-medium text-gray-600 hover:text-orange-600">Admin Desk</a>
       <span id="dashUser" class="text-sm text-gray-600 hidden"></span>
-      <button id="btnPostRequest" class="btn-primary hidden">Post Request</button>
-      <a href="/" class="text-sm text-orange-600 hover:underline">Logout</a>
+      <button id="btnPostRequest" class="btn-primary text-sm hidden">Post Request</button>
+      <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
     </div>
   </div>
 </nav>
 
-<main class="flex-1 max-w-5xl mx-auto px-4 py-8">
+<main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8">
   <h2 class="text-xl font-bold text-gray-900 mb-6">Workspace</h2>
 
   <div class="flex gap-2 mb-4 border-b border-gray-200 pb-2">
@@ -61,6 +56,7 @@
     </div>
     <div id="browseEmpty" class="hidden text-center py-8 text-sm text-gray-500">No open requests right now.</div>
   </section>
+
   <section id="viewMine" class="hidden space-y-3">
     <div class="flex justify-between items-center mb-2">
       <span class="text-sm font-semibold text-gray-700">My orders</span>
@@ -79,11 +75,11 @@
   <h3 class="font-bold text-lg mb-4">Post a new request</h3>
   <form id="createForm" class="space-y-4">
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Title</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crTitle">Title</label>
       <input id="crTitle" type="text" class="input" placeholder="e.g. Lab report formatting" required>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Category</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crCategory">Category</label>
       <select id="crCategory" class="input">
         <option value="FORMATTING">Formatting</option>
         <option value="DIAGRAMS">Diagrams</option>
@@ -93,19 +89,19 @@
       <p class="text-xs text-gray-500 mt-1">Permitted record-related services only.</p>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Description</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crDesc">Description</label>
       <textarea id="crDesc" class="input" rows="3" placeholder="What do you need help with?" required></textarea>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Amount (₹)</label>
-      <input id="crAmount" type="number" class="input" placeholder="500" min="1" required>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crAmount">Amount (₹)</label>
+      <input id="crAmount" type="number" class="input" placeholder="500" min="10" step="1" required>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Deadline</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crDeadline">Deadline</label>
       <input id="crDeadline" type="datetime-local" class="input" required>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">Campus handover spot</label>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crSpot">Campus handover spot</label>
       <select id="crSpot" class="input">
         <option value="MAIN_GATE">Main Gate</option>
         <option value="LIBRARY">Library</option>
@@ -121,105 +117,158 @@
       <button type="button" onclick="closeCreateModal()" class="flex-1 border border-gray-300 rounded-lg py-2 text-sm text-gray-700 hover:bg-gray-50">Cancel</button>
       <button id="crSubmit" type="submit" class="flex-1 btn-primary">Create request</button>
     </div>
-    <p id="crMsg" class="text-xs min-h-[1.2rem]"></p>
+    <p id="crMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
   </form>
 </div>
+
+<script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
 <script>
-const el=(id)=>document.getElementById(id);
-let currentUser=null;
-let currentTab='browse';
+const el = (id) => document.getElementById(id);
+let currentUser = null;
+let currentTab = 'browse';
 
-async function init(){
-  currentUser=await me();
-  if(!currentUser){ location.href='/'; return; }
-  el('dashUser').textContent=currentUser.display_name;
+function defaultDeadlineLocal() {
+  const dt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+  const offset = dt.getTimezoneOffset() * 60000;
+  return new Date(dt.getTime() - offset).toISOString().slice(0, 16);
+}
+
+async function init() {
+  currentUser = await me();
+  if (!currentUser) {
+    window.location.href = '/';
+    return;
+  }
+  el('dashUser').textContent = currentUser.display_name;
   el('dashUser').classList.remove('hidden');
   el('btnPostRequest').classList.remove('hidden');
-  el('btnPostRequest').onclick=()=>{openCreateModal();};
-  const d=new Date(Date.now()+3*24*60*60*1000).toISOString().slice(0,16);
-  el('crDeadline').value=d;
-  loadBrowse(); loadMine();
-  el('createForm').onsubmit=async (e)=>{
+  el('btnPostRequest').onclick = openCreateModal;
+  el('btnLogout').onclick = logout;
+  if (currentUser.role === 'ADMIN') {
+    el('navAdmin').classList.remove('hidden');
+  }
+
+  el('crDeadline').value = defaultDeadlineLocal();
+  await Promise.all([loadBrowse(), loadMine()]);
+
+  el('createForm').onsubmit = async (e) => {
     e.preventDefault();
-    const btn=el('crSubmit'); btn.disabled=true; btn.textContent='Creating...';
-    const order={
-      title:el('crTitle').value,
-      category:el('crCategory').value,
-      description:el('crDesc').value,
-      amount_inr:Number(el('crAmount').value),
-      handover_spot:el('crSpot').value,
-      deadline_at:new Date(el('crDeadline').value).getTime(),
+    const btn = el('crSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+    el('crMsg').textContent = '';
+    const order = {
+      title: el('crTitle').value.trim(),
+      category: el('crCategory').value,
+      description: el('crDesc').value.trim(),
+      amount_inr: Number(el('crAmount').value),
+      handover_spot: el('crSpot').value,
+      deadline_at: new Date(el('crDeadline').value).getTime(),
     };
-    const r=await createOrder(order);
-    btn.disabled=false; btn.textContent='Create request';
-    if(r&&r.ok){ closeCreateModal(); loadBrowse(); loadMine(); el('crMsg').textContent=''; }
-    else el('crMsg').textContent=(r&&r.data&&r.data.error)||'Failed to create';
+    const r = await createOrder(order);
+    btn.disabled = false;
+    btn.textContent = 'Create request';
+    if (r && r.ok) {
+      closeCreateModal();
+      switchTab('mine');
+      await Promise.all([loadBrowse(), loadMine()]);
+    } else {
+      el('crMsg').textContent = (r && r.data && r.data.error) || 'Failed to create request';
+    }
   };
 }
-window.switchTab=(t)=>{currentTab=t;el('tabBrowse').classList.toggle('active',t==='browse');el('tabMine').classList.toggle('active',t==='mine');el('viewBrowse').classList.toggle('hidden',t!=='browse');el('viewMine').classList.toggle('hidden',t!=='mine');if(t==='browse')loadBrowse();else loadMine();};
 
-function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));}
-function spotLabel(s){return s.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());}
-function catLabel(s){return s.charAt(0)+s.slice(1).toLowerCase().replace(/_/g,' ');}
+window.switchTab = (t) => {
+  currentTab = t;
+  el('tabBrowse').classList.toggle('active', t === 'browse');
+  el('tabMine').classList.toggle('active', t === 'mine');
+  el('viewBrowse').classList.toggle('hidden', t !== 'browse');
+  el('viewMine').classList.toggle('hidden', t !== 'mine');
+  if (t === 'browse') loadBrowse();
+  else loadMine();
+};
 
-async function loadBrowse(){
-  const list=el('browseList'); const cnt=el('browseCount');
-  const orders=await listOrders();
-  cnt.textContent=orders.length+' open';
-  list.innerHTML='';
-  if(!orders.length){ el('browseEmpty').classList.remove('hidden'); return; }
+async function loadBrowse() {
+  const list = el('browseList');
+  const cnt = el('browseCount');
+  const orders = await listOrders();
+  cnt.textContent = orders.length + ' open';
+  list.innerHTML = '';
+  if (!orders.length) {
+    el('browseEmpty').classList.remove('hidden');
+    return;
+  }
   el('browseEmpty').classList.add('hidden');
-  for(const o of orders){
-    const card=document.createElement('div');
-    card.className='card surface';
-    card.innerHTML=`
-      <div class="flex justify-between items-start">
+  for (const o of orders) {
+    const card = document.createElement('div');
+    card.className = 'card surface';
+    card.innerHTML = `
+      <div class="flex justify-between items-start gap-4">
         <div>
-          <div class="flex gap-2 items-center mb-1"><span class="badge text-gray-600 bg-gray-100">${catLabel(o.category)}</span><span class="text-xs text-gray-500">${escapeHtml(spotLabel(o.handover_spot))}</span></div>
+          <div class="flex gap-2 items-center mb-1">
+            <span class="badge text-gray-600 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
+            <span class="text-xs text-gray-500">${escapeHtml(spotLabel(o.handover_spot))}</span>
+          </div>
           <div class="font-semibold text-gray-900">${escapeHtml(o.title)}</div>
           <div class="text-sm text-gray-600 mt-1">${escapeHtml(o.description)}</div>
         </div>
-        <div class="text-right">
+        <div class="text-right shrink-0">
           <div class="font-bold text-gray-900">${money(o.amount_inr)}</div>
-          <div class="text-xs text-gray-500">deadline ${relativeTime(o.deadline_at)}</div>
+          <div class="text-xs text-gray-500">due ${relativeTime(o.deadline_at)}</div>
         </div>
       </div>
-      <div class="mt-3"><button onclick="appAccept('${o.id}')" class="btn-primary text-sm py-2">Accept request</button></div>
+      <div class="mt-3">
+        ${currentUser.role === 'ADMIN'
+          ? '<span class="text-xs text-gray-500">Admin accounts cannot accept orders</span>'
+          : `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2">Accept request</button>`}
+      </div>
     `;
     list.appendChild(card);
   }
 }
-async function loadMine(){
-  const list=el('mineList'); const cnt=el('mineCount');
-  const orders=await listOrders('mine');
-  cnt.textContent=orders.length+' orders';
-  list.innerHTML='';
-  if(!orders.length){ el('mineEmpty').classList.remove('hidden'); return; }
+
+async function loadMine() {
+  const list = el('mineList');
+  const cnt = el('mineCount');
+  const orders = await listOrders('mine');
+  cnt.textContent = orders.length + ' orders';
+  list.innerHTML = '';
+  if (!orders.length) {
+    el('mineEmpty').classList.remove('hidden');
+    return;
+  }
   el('mineEmpty').classList.add('hidden');
-  for(const o of orders){
-    const meIsCustomer = o.customer_id===currentUser.id;
-    const card=document.createElement('div');
-    card.className='card surface';
-    let actions='';
-    if(o.status==='OPEN' && !meIsCustomer){
-      actions=`<button onclick="appAccept('${o.id}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
-    } else if(o.status==='ACCEPTED' && meIsCustomer){
-      actions=`<button onclick="appPay('${o.id}')" class="btn-primary text-sm py-2 w-full">Pay now</button>`;
-    } else if(['PAID_LOCKED','HANDOVER_READY'].includes(o.status)){
-      actions=`<a href="order.html?id=${o.id}" class="btn-primary text-sm py-2 w-full text-center block">View order</a>`;
+  for (const o of orders) {
+    const meIsCustomer = o.customer_id === currentUser.id;
+    const card = document.createElement('div');
+    card.className = 'card surface';
+    let actions = '';
+    if (o.status === 'OPEN' && !meIsCustomer) {
+      actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
+    } else if (o.status === 'ACCEPTED' && meIsCustomer) {
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay &amp; manage order</a>`;
+    } else if (['PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Open order room</a>`;
     } else {
-      actions=`<a href="order.html?id=${o.id}" class="border border-gray-300 rounded-lg py-2 text-sm text-gray-700 w-full text-center block hover:bg-gray-50">View order</a>`;
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="border border-gray-300 rounded-lg py-2 text-sm text-gray-700 w-full text-center block hover:bg-gray-50">View order</a>`;
     }
-    const roleBadge = meIsCustomer?'<span class="badge text-blue-700 bg-blue-100 text-[10px]">You (customer)</span>':(o.worker_id===currentUser.id?'<span class="badge text-indigo-700 bg-indigo-100 text-[10px]">You (worker)</span>':'');
-    card.innerHTML=`
+    const roleBadge = meIsCustomer
+      ? '<span class="badge text-blue-700 bg-blue-100 text-[10px]">You (customer)</span>'
+      : o.worker_id === currentUser.id
+      ? '<span class="badge text-indigo-700 bg-indigo-100 text-[10px]">You (worker)</span>'
+      : '';
+    card.innerHTML = `
       <div class="flex justify-between items-start mb-1">
-        <div class="flex gap-2 items-center"><span class="badge text-gray-600 bg-gray-100">${catLabel(o.category)}</span>${roleBadge}</div>
-        <span class="badge text-gray-700 bg-gray-100">${o.status.replace(/_/g,' ')}</span>
+        <div class="flex gap-2 items-center">
+          <span class="badge text-gray-600 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
+          ${roleBadge}
+        </div>
+        <span class="badge ${statusBadge(o.status)}">${escapeHtml(o.status.replace(/_/g, ' '))}</span>
       </div>
       <div class="font-semibold text-gray-900 text-sm mb-1">${escapeHtml(o.title)}</div>
       <div class="flex justify-between items-center text-xs text-gray-500">
-        <div>${money(o.amount_inr)} &bull; deadline ${relativeTime(o.deadline_at)}</div>
+        <div>${money(o.amount_inr)} &bull; due ${relativeTime(o.deadline_at)}</div>
         <div>${relativeTime(o.created_at)}</div>
       </div>
       <div class="mt-2">${actions}</div>
@@ -228,19 +277,27 @@ async function loadMine(){
   }
 }
 
-window.appAccept=async (id)=>{
-  const r=await acceptOrder(id);
-  if(r&&r.ok){ loadBrowse(); loadMine(); }
-  else alert(r&&r.data&&r.data.error?'Accept failed':'Accept failed');
-};
-window.appPay=async (id)=>{
-  const r=await payOrder(id);
-  if(r&&r.ok){ location.href=`order.html?id=${id}`; }
-  else alert(r&&r.data&&r.data.error?'Pay failed':'Pay failed');
+window.appAccept = async (id) => {
+  const r = await acceptOrder(id);
+  if (r && r.ok) {
+    window.location.href = `order.html?id=${encodeURIComponent(id)}`;
+  } else {
+    alert((r && r.data && r.data.error) || 'Accept failed');
+  }
 };
 
-function openCreateModal(){ el('createModalOverlay').classList.remove('hidden'); el('createModal').classList.remove('hidden'); el('crTitle').focus(); }
-function closeCreateModal(){ el('createModalOverlay').classList.add('hidden'); el('createModal').classList.add('hidden'); el('crMsg').textContent=''; el('createForm').reset(); const d=new Date(Date.now()+3*24*60*60*1000).toISOString().slice(0,16); el('crDeadline').value=d; }
+function openCreateModal() {
+  el('createModalOverlay').classList.remove('hidden');
+  el('createModal').classList.remove('hidden');
+  el('crTitle').focus();
+}
+function closeCreateModal() {
+  el('createModalOverlay').classList.add('hidden');
+  el('createModal').classList.add('hidden');
+  el('crMsg').textContent = '';
+  el('createForm').reset();
+  el('crDeadline').value = defaultDeadlineLocal();
+}
 
 init();
 </script>

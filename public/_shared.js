@@ -1,5 +1,5 @@
 // RecordMate shared frontend client (Vanilla JS). No framework, no websockets.
-const API_BASE = (window.__API_BASE__ || '').replace(/\/$/, '') || window.location.origin;
+const API_BASE = (window.API_BASE_URL || window.__API_BASE__ || '').replace(/\/$/, '') || window.location.origin;
 
 async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
@@ -18,91 +18,132 @@ async function api(path, opts = {}) {
   });
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('application/json') ? await res.json() : await res.text();
-  if (res.status === 401) {
-    if (window.location.pathname !== '/') window.location.href = '/';
-    return null;
+  if (res.status === 401 && !opts.skipAuthRedirect) {
+    const p = window.location.pathname;
+    if (p !== '/' && p !== '/index.html') {
+      window.location.href = '/';
+    }
   }
-  return { ok: res.ok, status: res.status, data };
+  return { ok: res.ok, status: res.status, data, headers: res.headers };
 }
 
 // ---------- Auth ----------
 async function requestOtp(email) {
-  return api('/api/auth/request-otp', { method: 'POST', body: { email } });
+  return api('/api/auth/request-otp', { method: 'POST', body: { email }, skipAuthRedirect: true });
 }
 async function verifyOtp(email, otp) {
-  return api('/api/auth/verify-otp', { method: 'POST', body: { email, otp } });
+  return api('/api/auth/verify-otp', { method: 'POST', body: { email, otp }, skipAuthRedirect: true });
 }
 async function logout() {
-  const r = await api('/api/auth/logout', { method: 'POST' });
+  const r = await api('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
   window.location.href = '/';
   return r;
 }
 async function me() {
-  const r = await api('/api/auth/me');
-  return r && r.ok ? r.data : null;
+  const r = await api('/api/auth/me', { skipAuthRedirect: true });
+  return r && r.ok && r.data ? r.data.user : null;
 }
 
 // ---------- Orders ----------
 async function listOrders(scope) {
   const r = await api(`/api/orders${scope === 'mine' ? '?scope=mine' : ''}`);
-  return r && r.ok ? r.data : [];
+  return r && r.ok && r.data ? (r.data.orders || []) : [];
 }
 async function createOrder(order) {
   return api('/api/orders', { method: 'POST', body: order });
 }
 async function getOrder(id) {
-  const r = await api(`/api/orders/${id}`);
-  return r && r.ok ? r.data : null;
+  return api(`/api/orders/${encodeURIComponent(id)}`);
 }
 async function acceptOrder(id) {
-  return api(`/api/orders/${id}/accept`, { method: 'POST' });
+  return api(`/api/orders/${encodeURIComponent(id)}/accept`, { method: 'POST' });
 }
 async function payOrder(id) {
-  return api(`/api/orders/${id}/pay`, { method: 'POST' });
+  return api(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST' });
 }
 async function handoverReady(id, imageKey) {
-  return api(`/api/orders/${id}/handover-ready`, { method: 'POST', body: { image_key: imageKey } });
+  return api(`/api/orders/${encodeURIComponent(id)}/handover-ready`, {
+    method: 'POST',
+    body: { image_key: imageKey },
+  });
 }
 async function confirmHandover(id, otp) {
-  return api(`/api/orders/${id}/confirm-handover`, { method: 'POST', body: { otp } });
+  return api(`/api/orders/${encodeURIComponent(id)}/confirm-handover`, {
+    method: 'POST',
+    body: { otp },
+  });
 }
 async function cancelOrder(id) {
-  return api(`/api/orders/${id}/cancel`, { method: 'POST' });
+  return api(`/api/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
-async function disputeOrder(id) {
-  return api(`/api/orders/${id}/dispute`, { method: 'POST' });
+async function disputeOrder(id, reason) {
+  return api(`/api/orders/${encodeURIComponent(id)}/dispute`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  });
 }
 
 // ---------- Messages (polling) ----------
 async function fetchMessages(orderId, after) {
-  const r = await api(`/api/orders/${orderId}/messages${after ? `?after=${after}` : ''}`);
-  return r && r.ok ? (r.data || []) : [];
+  const qs = after ? `?after=${encodeURIComponent(after)}` : '';
+  const r = await api(`/api/orders/${encodeURIComponent(orderId)}/messages${qs}`);
+  return r && r.ok && r.data ? (r.data.messages || []) : [];
 }
 async function postMessage(orderId, body, imageKey) {
-  return api(`/api/orders/${orderId}/messages`, { method: 'POST', body: { body, image_key: imageKey || null } });
+  return api(`/api/orders/${encodeURIComponent(orderId)}/messages`, {
+    method: 'POST',
+    body: { body: body || '', image_key: imageKey || null },
+  });
 }
 
-// ---------- Images ----------
-// Compress on canvas (<=1200px, WebP <500KB), strips EXIF GPS metadata.
+// ---------- Images (Private R2 via Worker Proxy) ----------
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+// Compress on canvas (<=1200px, WebP/JPEG <500KB), strips EXIF GPS metadata.
 async function compressImage(file, { maxWidth = 1200, maxKB = 500 } = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      let w = img.width, h = img.height;
-      if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+      let w = img.width;
+      let h = img.height;
+      if (w > maxWidth) {
+        h = Math.round((h * maxWidth) / w);
+        w = maxWidth;
+      }
       const canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
+      canvas.width = w;
+      canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, w, h);
       const attempt = (q) => {
-        canvas.toBlob((blob) => {
-          if (!blob || blob.size <= maxKB * 1024 || q <= 0.1) resolve(blob);
-          else attempt(q - 0.1);
-        }, 'image/webp', q);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              canvas.toBlob((jb) => resolve(jb), 'image/jpeg', q);
+              return;
+            }
+            if (blob.size <= maxKB * 1024 || q <= 0.2) resolve(blob);
+            else attempt(q - 0.15);
+          },
+          'image/webp',
+          q
+        );
       };
       attempt(0.85);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not decode image'));
     };
     img.src = url;
   });
@@ -110,19 +151,65 @@ async function compressImage(file, { maxWidth = 1200, maxKB = 500 } = {}) {
 
 async function uploadImage(file, orderId) {
   const blob = await compressImage(file);
+  if (!blob) return { ok: false, error: 'Image compression failed' };
   const arrayBuffer = await blob.arrayBuffer();
   const r = await api('/api/images/upload', {
     method: 'POST',
-    body: { order_id: orderId, file_name: file.name, content_type: blob.type, data: btoa(String.fromCharCode(...new Uint8Array(arrayBuffer))) },
+    body: {
+      order_id: orderId,
+      file_name: file.name,
+      content_type: blob.type,
+      data: arrayBufferToBase64(arrayBuffer),
+    },
   });
-  return r && r.ok ? r.data : null;
+  if (r && r.ok && r.data) {
+    return { ok: true, ...r.data };
+  }
+  return { ok: false, error: (r && r.data && r.data.error) || 'Upload failed' };
 }
 
 function imageUrl(key) {
   return `${API_BASE}/api/images/${encodeURIComponent(key)}`;
 }
 
+const _blobCache = new Map();
+async function fetchProtectedImageUrl(key) {
+  if (_blobCache.has(key)) return _blobCache.get(key);
+  const res = await fetch(imageUrl(key), { credentials: 'include' });
+  if (!res.ok) throw new Error('Failed to load protected image');
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  _blobCache.set(key, objUrl);
+  return objUrl;
+}
+
+async function renderProtectedImage(imgEl, key) {
+  try {
+    const objUrl = await fetchProtectedImageUrl(key);
+    imgEl.src = objUrl;
+    imgEl.onclick = () => window.open(objUrl, '_blank');
+  } catch {
+    imgEl.alt = 'Unable to load image';
+  }
+}
+
 // ---------- UI helpers ----------
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
+}
+function spotLabel(s) {
+  return String(s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+function catLabel(s) {
+  const v = String(s || '');
+  return v ? v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, ' ') : '';
+}
 function money(inr) {
   return '₹' + Number(inr || 0).toLocaleString('en-IN');
 }

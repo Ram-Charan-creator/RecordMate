@@ -29,9 +29,10 @@ CREATE TABLE IF NOT EXISTS orders (
   category TEXT NOT NULL,            -- 'FORMATTING' | 'DIAGRAMS' | 'TRANSCRIPTION' | 'NOTES'
   description TEXT NOT NULL,
   amount_inr INTEGER NOT NULL,       -- Whole rupees (e.g. 500)
-  platform_fee_inr INTEGER NOT NULL, -- e.g. 60
+  platform_fee_inr INTEGER NOT NULL, -- Computed server-side (12%)
   handover_spot TEXT NOT NULL,       -- 'MAIN_GATE' | 'LIBRARY' | 'CANTEEN' | 'DEPT_LOBBY'
-  handover_otp_hash TEXT,            -- 6-digit handover OTP (hash; plaintext returned only to customer)
+  handover_otp_hash TEXT,            -- Generated on PAID_LOCKED
+  handover_otp_plain TEXT,           -- Returned ONLY to customer_id
   status TEXT NOT NULL DEFAULT 'OPEN',
   gateway_order_id TEXT,
   gateway_payment_id TEXT UNIQUE,    -- Prevents duplicate webhook processing

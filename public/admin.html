@@ -10,40 +10,35 @@
   .brand{color:#F97316}
   .btn-primary{background:#F97316;color:#fff;border-radius:.5rem;padding:.55rem 1rem;font-weight:600;}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+  .btn-ghost{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.55rem 1rem;font-weight:600;}
   .surface{background:#F9FAFB}
   .card{border:1px solid #e5e7eb;background:#fff;border-radius:.75rem;padding:1rem;}
-  .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.5rem;padding:.55rem .85rem;width:100%;outline:none;}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .hidden{display:none;}
   td,th{padding:.6rem .75rem;border-bottom:1px solid #f1f5f9;text-align:left;font-size:.9rem;}
 </style>
-<script>
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    window.__API_BASE__ = 'http://localhost:8787';
-  }
-</script>
 </head>
 <body class="min-h-screen flex flex-col">
 
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-30">
   <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-2">
+    <a href="/dashboard.html" class="flex items-center gap-2">
       <span class="brand font-bold text-xl tracking-tight">Record<span class="text-gray-900">Mate</span></span>
-    </div>
+    </a>
     <div class="flex items-center gap-3">
       <span id="admUser" class="text-sm text-gray-600 hidden"></span>
-      <a href="/" class="text-sm text-orange-600 hover:underline">Logout</a>
+      <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
     </div>
   </div>
 </nav>
 
-<main class="flex-1 max-w-6xl mx-auto px-4 py-8">
+<main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
   <div class="flex justify-between items-end mb-6">
     <div>
       <h2 class="text-xl font-bold text-gray-900">Admin Dispute Desk</h2>
-      <p class="text-sm text-gray-500">Resolve disputed orders and release payouts or refunds.</p>
+      <p class="text-sm text-gray-500">Review chat/proof images and release payouts or issue refunds.</p>
     </div>
-    <a href="dashboard.html" class="text-sm text-gray-500 hover:text-orange-600">&larr; Back to workspace</a>
+    <a href="/dashboard.html" class="text-sm text-gray-500 hover:text-orange-600">&larr; Back to workspace</a>
   </div>
 
   <div id="admError" class="hidden bg-red-50 border border-red-200 text-red-800 text-sm p-3 rounded mb-4"></div>
@@ -77,72 +72,102 @@
   </div>
 </main>
 
+<script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
 <script>
-</script>
-</body>
-</html>
-<script src="/_shared.js"></script>
-<script>
-const el=(id)=>document.getElementById(id);
-let currentUser=null;
-async function init(){
-  currentUser=await me();
-  if(!currentUser){ location.href='/?next=/admin.html'; return; }
-  if(currentUser.role!=='ADMIN'){ el('admError')&&(el('admError').classList.remove('hidden')); el('admError').textContent='Admin access only.'; return; }
-  el('admUser').textContent=currentUser.display_name; el('admUser').classList.remove('hidden');
-  loadDisputes(); loadReports();
-  setInterval(()=>{ loadDisputes(); loadReports(); }, 8000);
+const el = (id) => document.getElementById(id);
+let currentUser = null;
+
+async function init() {
+  currentUser = await me();
+  if (!currentUser) {
+    window.location.href = '/';
+    return;
+  }
+  el('btnLogout').onclick = logout;
+  if (currentUser.role !== 'ADMIN') {
+    el('admError').classList.remove('hidden');
+    el('admError').textContent = 'Admin access only.';
+    el('admTableBody').innerHTML = '';
+    el('admReports').innerHTML = '';
+    return;
+  }
+  el('admUser').textContent = currentUser.display_name;
+  el('admUser').classList.remove('hidden');
+  await refreshAdmin();
+  setInterval(refreshAdmin, 8000);
 }
-function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));}
-function spotLabel(s){return s.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());}
-async function loadDisputes(){
-  const r=await fetch(`${API_BASE}/api/admin/disputes`,{credentials:'include'});
-  if(!r.ok){ if(r.status===401){ location.href='/'; } return; }
-  const d=await r.json();
-  const body=el('admTableBody'); body.innerHTML='';
-  const orders=d.disputes||[];
-  if(!orders.length){ body.innerHTML='<tr><td colspan="7" class="text-center py-6 text-sm text-gray-500">No disputed orders.</td></tr>'; return; }
-  for(const o of orders){
-    const tr=document.createElement('tr');
-    tr.innerHTML=`
-      <td><div class="font-semibold">${escapeHtml(o.title)}</div><div class="text-xs text-gray-500">#${o.id.slice(0,6)} &bull; ${spotLabel(o.handover_spot)}</div></td>
-      <td>${escapeHtml(o.customer_name||'--')}</td>
-      <td>${escapeHtml(o.worker_name||'--')}</td>
-      <td>${money(o.amount_inr)}</td>
-      <td><span class="badge text-gray-700 bg-gray-100">${o.status.replace(/_/g,' ')}</span></td>
-      <td class="text-xs text-gray-500">${relativeTime(o.updated_at)}</td>
-      <td>
-        <div class="flex gap-2">
-          <button onclick="appResolve('${o.id}','release')" class="btn-primary text-xs py-1.5 px-3">Release payout</button>
-          <button onclick="appResolve('${o.id}','refund')" class="btn-ghost text-xs py-1.5 px-3 text-red-700 border-red-200 hover:bg-red-50">Refund</button>
+
+async function refreshAdmin() {
+  const r = await api('/api/admin/disputes');
+  if (!r || !r.ok || !r.data) return;
+
+  const orders = r.data.disputes || [];
+  const body = el('admTableBody');
+  body.innerHTML = '';
+  if (!orders.length) {
+    body.innerHTML = '<tr><td colspan="7" class="text-center py-6 text-sm text-gray-500">No disputed orders.</td></tr>';
+  } else {
+    for (const o of orders) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>
+          <div class="font-semibold">${escapeHtml(o.title)}</div>
+          <div class="text-xs text-gray-500">#${escapeHtml(o.id.slice(0, 6))} &bull; ${escapeHtml(spotLabel(o.handover_spot))}</div>
+          <a href="/order.html?id=${encodeURIComponent(o.id)}" class="text-xs text-orange-600 hover:underline">View chat &amp; proof &rarr;</a>
+        </td>
+        <td>${escapeHtml(o.customer_name || '--')}</td>
+        <td>${escapeHtml(o.worker_name || '--')}</td>
+        <td>${money(o.amount_inr)}</td>
+        <td><span class="badge ${statusBadge(o.status)}">${escapeHtml(o.status.replace(/_/g, ' '))}</span></td>
+        <td class="text-xs text-gray-500">${relativeTime(o.updated_at)}</td>
+        <td>
+          <div class="flex gap-2">
+            <button onclick="appResolve('${escapeHtml(o.id)}','release')" class="btn-primary text-xs py-1.5 px-3">Release payout</button>
+            <button onclick="appResolve('${escapeHtml(o.id)}','refund')" class="btn-ghost text-xs py-1.5 px-3 text-red-700 border-red-200 hover:bg-red-50">Refund</button>
+          </div>
+        </td>
+      `;
+      body.appendChild(tr);
+    }
+  }
+
+  const box = el('admReports');
+  box.innerHTML = '';
+  const reports = r.data.reports || [];
+  if (!reports.length) {
+    box.innerHTML = '<div class="text-sm text-gray-500">No open reports.</div>';
+  } else {
+    for (const rep of reports) {
+      const div = document.createElement('div');
+      div.className = 'card p-3 flex justify-between items-center gap-3';
+      div.innerHTML = `
+        <div>
+          <div class="text-sm font-medium">${escapeHtml(rep.reason)}</div>
+          <div class="text-xs text-gray-500">Order #${escapeHtml(rep.order_id.slice(0, 6))} &bull; by ${escapeHtml(rep.reporter_name || 'Participant')} &bull; ${relativeTime(rep.created_at)}</div>
         </div>
-      </td>
-    `;
-    body.appendChild(tr);
+        <a href="/order.html?id=${encodeURIComponent(rep.order_id)}" class="text-xs text-orange-600 hover:underline shrink-0">Inspect order</a>
+      `;
+      box.appendChild(div);
+    }
   }
 }
-async function loadReports(){
-  const r=await fetch(`${API_BASE}/api/admin/disputes`,{credentials:'include'});
-  if(!r.ok) return;
-  const d=await r.json();
-  const box=el('admReports'); box.innerHTML='';
-  const reports=d.reports||[];
-  if(!reports.length){ box.innerHTML='<div class="text-sm text-gray-500">No open reports.</div>'; return; }
-  for(const rep of reports){
-    const div=document.createElement('div'); div.className='card p-3';
-    div.innerHTML=`<div class="text-sm font-medium">${escapeHtml(rep.reason)}</div><div class="text-xs text-gray-500">Order #${rep.order_id.slice(0,6)} &bull; reported ${relativeTime(rep.created_at)}</div>`;
-    box.appendChild(div);
+
+window.appResolve = async (id, action) => {
+  const note = prompt('Admin note (optional):', '');
+  if (note === null) return;
+  const r = await api(`/api/admin/orders/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    body: { action, note },
+  });
+  if (!r || !r.ok) {
+    alert((r && r.data && r.data.error) || 'Resolve failed');
+    return;
   }
-}
-window.appResolve=async (id,action)=>{
-  let note=prompt('Admin note (optional):','');
-  if(note===null) return;
-  const r=await fetch(`${API_BASE}/api/admin/orders/${id}/resolve`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,note})});
-  if(!r.ok){ alert('Resolve failed'); return; }
-  await loadDisputes(); await loadReports();
-  alert(action==='release'?'Payout released.':'Refund initiated.');
+  await refreshAdmin();
+  alert(action === 'release' ? 'Payout released (order completed).' : 'Refund initiated (order cancelled).');
 };
+
 init();
 </script>
 </body>

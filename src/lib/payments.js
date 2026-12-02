@@ -1,6 +1,7 @@
 // Razorpay Route (RBI-compliant split) integration.
 // Env: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PAYMENTS_MODE
 import { b64urlEncode } from './auth.js';
+
 const BASE = 'https://api.razorpay.com/v1';
 
 function razorpayAuth(keyId, keySecret) {
@@ -33,43 +34,68 @@ export async function razorpayRequest(env, method, path, body) {
   return data;
 }
 
-export function verifyRazorpaySignature(env, body, signature) {
-  // HMAC-SHA256 over raw body using webhook secret, timing-safe via crypto.subtle
-  const keyData = new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET || '');
-  const msgData = new TextEncoder().encode(body);
-  return crypto.subtle
-    .importKey(
+export async function verifyRazorpaySignature(env, body, signature) {
+  // Razorpay sends X-Razorpay-Signature as hex-encoded HMAC-SHA256 over raw body
+  const secret = env.RAZORPAY_WEBHOOK_SECRET || '';
+  if (!secret || !signature || !/^[0-9a-f]+$/i.test(signature) || signature.length % 2 !== 0) {
+    return false;
+  }
+  try {
+    const keyData = new TextEncoder().encode(secret);
+    const msgData = new TextEncoder().encode(body);
+    const sigBytes = new Uint8Array(signature.length / 2);
+    for (let i = 0; i < sigBytes.length; i++) {
+      sigBytes[i] = parseInt(signature.slice(i * 2, i * 2 + 2), 16);
+    }
+    const key = await crypto.subtle.importKey(
       'jwk',
       { kty: 'oct', k: b64urlEncode(keyData), alg: 'HS256', ext: true },
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['verify']
-    )
-    .then((key) =>
-      crypto.subtle.verify(
-        'HMAC',
-        key,
-        new Uint8Array(Array.from(atob(signature), (c) => c.charCodeAt(0))),
-        msgData
-      )
-    )
-    .catch(() => false);
+    );
+    return await crypto.subtle.verify('HMAC', key, sigBytes, msgData);
+  } catch {
+    return false;
+  }
 }
 
-export async function createRazorpayOrder(env, { amountInr, receipt, notes }) {
-  // amount in paise
-  const amountPaise = Math.round(amountInr * 100);
-  return razorpayRequest(env, 'POST', '/orders', {
-    amount: amountPaise,
+export async function createRazorpayOrder(env, { amountInr, platformFeeInr, workerGatewayAccountId, receipt, notes }) {
+  const payload = {
+    amount: Math.round(amountInr * 100),
     currency: 'INR',
     receipt,
     notes,
-  });
+  };
+  if (workerGatewayAccountId) {
+    const workerPayout = Math.max(1, amountInr - (platformFeeInr || 0));
+    payload.transfers = [
+      {
+        account: workerGatewayAccountId,
+        amount: Math.round(workerPayout * 100),
+        currency: 'INR',
+        notes,
+        on_hold: true,
+      },
+    ];
+  }
+  return razorpayRequest(env, 'POST', '/orders', payload);
 }
 
-export async function releaseHoldToWorker(env, workerGatewayAccountId, amountInr, orderId) {
+export async function releaseHoldToWorker(env, workerGatewayAccountId, amountInr, orderId, paymentId) {
   if (!workerGatewayAccountId) return { skipped: true, reason: 'no gateway account' };
-  // Razorpay Route transfer of held funds to vendor linked account
+  if (paymentId) {
+    try {
+      const transfersRes = await razorpayRequest(env, 'GET', `/payments/${paymentId}/transfers`);
+      const items = (transfersRes && transfersRes.items) || [];
+      const held = items.find((t) => t.recipient === workerGatewayAccountId || t.on_hold);
+      if (held && held.id) {
+        return razorpayRequest(env, 'PATCH', `/transfers/${held.id}`, { on_hold: false });
+      }
+    } catch {
+      // Fallback to direct transfer below
+    }
+  }
   return razorpayRequest(env, 'POST', '/transfers', {
     account: workerGatewayAccountId,
     amount: Math.round(amountInr * 100),
