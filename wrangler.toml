@@ -17,7 +17,7 @@ EMAIL_PROVIDER = "log"
 DEV_MODE = "true"
 JWT_SECRET = "recordmate-dev-secret-change-me"
 COLLEGE_EMAIL_DOMAIN = "pilotcollege.ac.in"
-ALLOWED_ORIGIN = "https://recordmate.proveit.co.in,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8787,http://127.0.0.1:8787"
+ALLOWED_ORIGIN = "https://recordmate.proveit.co.in,https://recordmate-wheat.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8787,http://127.0.0.1:8787"
 COOKIE_SECURE = "false"
 
 [observability]
