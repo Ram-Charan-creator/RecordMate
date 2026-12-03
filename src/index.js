@@ -10,19 +10,22 @@ import {
   sendOtpEmail,
   CATEGORIES,
   HANDOVER_SPOTS,
+  isValidUpiId,
+  getBookingFeeInr,
+  buildUpiPayLink,
   isOrderParticipant,
   isCustomer,
   maskChatBody,
   hasOffPlatformContact,
-  computePlatformFee,
 } from './lib/auth.js';
 import { rateLimit, clientIp } from './lib/rateLimit.js';
 import { uploadImage, getImage, orderIdFromKey } from './lib/images.js';
 import {
-  verifyRazorpaySignature,
-  createRazorpayOrder,
-  releaseHoldToWorker,
-  triggerRefund,
+  verifyCashfreeWebhookSignature,
+  createCashfreeOrder,
+  getCashfreeOrder,
+  getCashfreeOrderPayments,
+  triggerCashfreeRefund,
 } from './lib/payments.js';
 import { verifyFirebaseIdToken } from './lib/firebase.js';
 
@@ -33,6 +36,9 @@ function now() {
 function uuid() {
   return crypto.randomUUID();
 }
+
+const PAID_STATES = ['BOOKING_PAID', 'PAID_LOCKED'];
+const ACTIVE_CHAT_STATES = ['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'];
 
 function resolveAllowedOrigins(env) {
   const raw = env.ALLOWED_ORIGIN || env.APP_ORIGIN || 'https://recordmate.proveit.co.in';
@@ -77,18 +83,19 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-function err(message, status = 400, extraHeaders = {}) {
-  return json({ error: message }, status, extraHeaders);
+function err(message, status = 400, extraHeaders = {}, extraBody = {}) {
+  return json({ error: message, ...extraBody }, status, extraHeaders);
 }
 
 function sanitizeOrder(order, user = null) {
   if (!order) return null;
   const { handover_otp_hash, handover_otp_plain, ...safe } = order;
+  safe.booking_fee_inr = Number(order.platform_fee_inr || 10);
   if (
     user &&
     isCustomer(user, order) &&
     handover_otp_plain &&
-    ['PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'].includes(order.status)
+    ['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'].includes(order.status)
   ) {
     safe.handover_otp = handover_otp_plain;
   }
@@ -178,42 +185,19 @@ async function handleHealth(env) {
     r2Ok = false;
   }
   const ok = dbOk && r2Ok;
-  return json({ ok, db: dbOk, r2: r2Ok }, ok ? 200 : 503);
+  return json(
+    {
+      ok,
+      db: dbOk,
+      r2: r2Ok,
+      payments_mode: (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase(),
+      booking_fee_inr: getBookingFeeInr(env),
+    },
+    ok ? 200 : 503
+  );
 }
 
 // ---------- Auth route handlers ----------
-
-async function handleRequestOtp(request, env) {
-  const rl = authRateLimit(request);
-  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
-  const body = await readJson(request);
-  const email = String((body && body.email) || '').trim().toLowerCase();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return err('Valid college email required', 400);
-  }
-  const domain = env.COLLEGE_EMAIL_DOMAIN;
-  if (domain && !email.endsWith(`@${domain}`)) {
-    return err(`Only @${domain} emails are permitted`, 403);
-  }
-
-  const otp = generateOtp();
-  const otpHash = await hashOtp(otp);
-  const expiresAt = now() + 10 * 60 * 1000;
-  await env.DB.prepare(
-    'INSERT INTO auth_otps (email, otp_hash, expires_at, attempts) VALUES (?, ?, ?, 0) ' +
-      'ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0'
-  )
-    .bind(email, otpHash, expiresAt)
-    .run();
-
-  const sent = await sendOtpEmail({ to: email, otp, env });
-  if (!sent.accepted) {
-    return err('Failed to dispatch OTP email', 502);
-  }
-  const headers = {};
-  if (sent.devOtp) headers['X-Dev-OTP'] = sent.devOtp;
-  return json({ accepted: true, message: 'OTP sent' }, 200, headers);
-}
 
 async function issueSessionResponse(request, env, user) {
   if (!env.JWT_SECRET) {
@@ -269,6 +253,38 @@ async function handleFirebaseAuth(request, env) {
   return issueSessionResponse(request, env, user);
 }
 
+async function handleRequestOtp(request, env) {
+  const rl = authRateLimit(request);
+  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  const body = await readJson(request);
+  const email = String((body && body.email) || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return err('Valid email required', 400);
+  }
+  const domain = env.COLLEGE_EMAIL_DOMAIN;
+  if (domain && !email.endsWith(`@${domain}`)) {
+    return err(`Only @${domain} emails are permitted`, 403);
+  }
+
+  const otp = generateOtp();
+  const otpHash = await hashOtp(otp);
+  const expiresAt = now() + 10 * 60 * 1000;
+  await env.DB.prepare(
+    'INSERT INTO auth_otps (email, otp_hash, expires_at, attempts) VALUES (?, ?, ?, 0) ' +
+      'ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0'
+  )
+    .bind(email, otpHash, expiresAt)
+    .run();
+
+  const sent = await sendOtpEmail({ to: email, otp, env });
+  if (!sent.accepted) {
+    return err('Failed to dispatch OTP email', 502);
+  }
+  const headers = {};
+  if (sent.devOtp) headers['X-Dev-OTP'] = sent.devOtp;
+  return json({ accepted: true, message: 'OTP sent' }, 200, headers);
+}
+
 async function handleVerifyOtp(request, env) {
   const rl = authRateLimit(request);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
@@ -319,6 +335,7 @@ async function handleMe(request, env, url, user) {
       campus_name: user.campus_name || '',
       payout_upi: user.payout_upi || '',
     },
+    booking_fee_inr: getBookingFeeInr(env),
   });
 }
 
@@ -336,7 +353,7 @@ async function handleUpdateProfile(request, env, url, user) {
   if (campusName.length > 80) {
     return err('Campus name must be under 80 characters', 400);
   }
-  if (payoutUpi && !/^[a-zA-Z0-9._-]{2,60}@[a-zA-Z0-9.-]{2,30}$/.test(payoutUpi)) {
+  if (payoutUpi && !isValidUpiId(payoutUpi)) {
     return err('Enter a valid UPI ID (e.g. name@oksbi) or leave blank', 400);
   }
 
@@ -367,41 +384,43 @@ async function handleWallet(request, env, url, user) {
     .all();
 
   const rows = res.results || [];
-  let pendingPayoutInr = 0;
+  let pendingDirectUpiInr = 0;
   let totalEarnedInr = 0;
-  let activeHoldInr = 0;
+  let bookingFeesPaidInr = 0;
   let totalSpentInr = 0;
   const transactions = [];
 
   for (const o of rows) {
-    const netWorker = Math.max(0, Number(o.amount_inr) - Number(o.platform_fee_inr));
+    const workerAmount = Number(o.amount_inr || 0);
+    const bookingFee = Number(o.platform_fee_inr || getBookingFeeInr(env));
     const isCust = o.customer_id === user.id;
     const isWork = o.worker_id === user.id;
 
     if (isWork) {
-      if (['PAID_LOCKED', 'HANDOVER_READY', 'DISPUTED'].includes(o.status)) {
-        pendingPayoutInr += netWorker;
+      if (['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
+        pendingDirectUpiInr += workerAmount;
       } else if (o.status === 'COMPLETED') {
-        totalEarnedInr += netWorker;
+        totalEarnedInr += workerAmount;
       }
     }
     if (isCust) {
-      if (['PAID_LOCKED', 'HANDOVER_READY', 'DISPUTED'].includes(o.status)) {
-        activeHoldInr += Number(o.amount_inr);
-      } else if (o.status === 'COMPLETED') {
-        totalSpentInr += Number(o.amount_inr);
+      if (['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED', 'DISPUTED'].includes(o.status)) {
+        bookingFeesPaidInr += bookingFee;
+      }
+      if (o.status === 'COMPLETED') {
+        totalSpentInr += workerAmount;
       }
     }
 
-    if (['PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED', 'CANCELLED', 'DISPUTED'].includes(o.status)) {
+    if (['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED', 'CANCELLED', 'DISPUTED'].includes(o.status)) {
       transactions.push({
         id: o.id,
         title: o.title,
         category: o.category,
         direction: isWork ? 'IN' : 'OUT',
-        gross_inr: Number(o.amount_inr),
-        fee_inr: Number(o.platform_fee_inr),
-        net_inr: isWork ? netWorker : Number(o.amount_inr),
+        gross_inr: workerAmount,
+        booking_fee_inr: bookingFee,
+        net_inr: isWork ? workerAmount : workerAmount,
         status: o.status,
         updated_at: o.updated_at,
       });
@@ -410,11 +429,12 @@ async function handleWallet(request, env, url, user) {
 
   return json({
     summary: {
-      pending_payout_inr: pendingPayoutInr,
+      pending_payout_inr: pendingDirectUpiInr,
       total_earned_inr: totalEarnedInr,
-      active_hold_inr: activeHoldInr,
+      booking_fees_paid_inr: bookingFeesPaidInr,
       total_spent_inr: totalSpentInr,
       payout_upi: user.payout_upi || '',
+      booking_fee_inr: getBookingFeeInr(env),
     },
     transactions: transactions.slice(0, 50),
   });
@@ -453,6 +473,7 @@ async function handleCreateOrder(request, env, url, user) {
   const title = String(body.title || '').trim();
   const category = String(body.category || '').trim();
   const description = String(body.description || '').trim();
+  const pageCount = Math.round(Number(body.page_count || 1));
   const amount = Math.round(Number(body.amount_inr));
   const handoverSpot = String(body.handover_spot || '').trim();
   const deadline = Number(body.deadline_at);
@@ -462,18 +483,22 @@ async function handleCreateOrder(request, env, url, user) {
   if (description.length < 5 || description.length > 2000) {
     return err('Description must be 5–2000 characters', 400);
   }
-  if (!Number.isFinite(amount) || amount < 10) return err('Amount must be at least ₹10', 400);
+  if (!Number.isFinite(pageCount) || pageCount < 1 || pageCount > 1000) {
+    return err('Page count must be between 1 and 1000', 400);
+  }
+  if (!Number.isFinite(amount) || amount < 10) return err('Worker amount must be at least ₹10', 400);
   if (!HANDOVER_SPOTS.includes(handoverSpot)) return err('Invalid handover spot', 400);
   if (!Number.isFinite(deadline) || deadline <= now()) {
     return err('Deadline must be in the future', 400);
   }
 
-  const platformFee = computePlatformFee(amount);
+  // Strictly server-side booking fee from env.BOOKING_FEE_INR (never trust client fee)
+  const bookingFee = getBookingFeeInr(env);
   const id = uuid();
   const created = now();
   await env.DB.prepare(
-    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
-      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?)'
+    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, page_count, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, otp_attempts, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
+      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, ?, ?, ?)'
   )
     .bind(
       id,
@@ -481,8 +506,9 @@ async function handleCreateOrder(request, env, url, user) {
       title,
       category,
       description,
+      pageCount,
       amount,
-      platformFee,
+      bookingFee,
       handoverSpot,
       'OPEN',
       deadline,
@@ -504,11 +530,36 @@ async function handleGetOrder(request, env, url, user, id) {
   const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
   const safe = sanitizeOrder(order, user);
 
+  // Tamper-proof UPI pay link ONLY when status === 'HANDOVER_READY' and worker has a valid UPI ID
+  let upiPayLink = null;
+  let workerUpiId = null;
+  if (order.status === 'HANDOVER_READY' && worker && isValidUpiId(worker.payout_upi)) {
+    if (isCustomer(user, order) || user.role === 'ADMIN') {
+      workerUpiId = worker.payout_upi;
+      upiPayLink = buildUpiPayLink({
+        upiId: worker.payout_upi,
+        payeeName: worker.display_name,
+        amountInr: order.amount_inr,
+        orderId: order.id,
+      });
+    }
+  }
+
+  const reportsRes = await env.DB.prepare(
+    'SELECT r.id, r.reason, r.utr_image_key, r.status, r.admin_note, r.created_at, u.display_name AS reporter_name ' +
+      'FROM reports r LEFT JOIN users u ON r.reporter_id = u.id WHERE r.order_id = ? ORDER BY r.created_at DESC LIMIT 10'
+  )
+    .bind(id)
+    .all();
+
   return json({
     order: {
       ...safe,
       customer_name: customer ? customer.display_name : null,
       worker_name: worker ? worker.display_name : null,
+      worker_upi_id: workerUpiId,
+      upi_pay_link: upiPayLink,
+      reports: reportsRes.results || [],
     },
   });
 }
@@ -536,66 +587,136 @@ async function handleAcceptOrder(request, env, url, user, id) {
   return json({ order: sanitizeOrder(updated, user) });
 }
 
+async function lockOrderBookingPaid(env, orderId, cfOrderId, paymentId) {
+  const otp = generateOtp();
+  const otpHash = await hashOtp(otp);
+  const bookingFee = getBookingFeeInr(env);
+  const res = await env.DB.prepare(
+    "UPDATE orders SET status = 'BOOKING_PAID', platform_fee_inr = ?, gateway_order_id = COALESCE(gateway_order_id, ?), gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, otp_attempts = 0, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
+  )
+    .bind(bookingFee, cfOrderId || null, paymentId, otpHash, otp, now(), orderId)
+    .run();
+  return res && res.meta ? res.meta.changes === 1 : false;
+}
+
 async function handlePayOrder(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can pay', 403);
-  if (order.status !== 'ACCEPTED') return err('Order must be ACCEPTED before payment', 409);
+  if (order.status !== 'ACCEPTED') return err('Order must be ACCEPTED before paying booking fee', 409);
 
+  const bookingFee = getBookingFeeInr(env);
   const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
+
   if (mode === 'PILOT_OFFLINE') {
-    const otp = generateOtp();
-    const otpHash = await hashOtp(otp);
-    const gatewayPaymentId = `offline_${uuid()}`;
-    const res = await env.DB.prepare(
-      "UPDATE orders SET status = 'PAID_LOCKED', handover_otp_hash = ?, handover_otp_plain = ?, gateway_payment_id = ?, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
-    )
-      .bind(otpHash, otp, gatewayPaymentId, now(), id)
-      .run();
-    const changes = res && res.meta ? res.meta.changes : 0;
-    if (changes !== 1) return err('Order payment already processed or state changed', 409);
+    const paymentId = `offline_${uuid()}`;
+    const locked = await lockOrderBookingPaid(env, id, null, paymentId);
+    if (!locked) return err('Order booking already paid or state changed', 409);
     const updated = await getOrder(env, id);
     return json({
       order: sanitizeOrder(updated, user),
       offline: true,
-      paymentId: gatewayPaymentId,
+      booking_fee_inr: bookingFee,
+      paymentId,
     });
   }
 
+  // Cashfree Payment Gateway (server-side booking fee ONLY)
   try {
-    const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
-    const rzOrder = await createRazorpayOrder(env, {
-      amountInr: order.amount_inr,
-      platformFeeInr: order.platform_fee_inr,
-      workerGatewayAccountId: worker ? worker.gateway_account_id : null,
-      receipt: `rm_${id.slice(0, 36)}`,
-      notes: { recordmate_order_id: id, customer_id: order.customer_id },
+    const cfOrderId = `rm_${id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${now().toString(36)}`;
+    const originHeader = request.headers.get('Origin') || resolveAllowedOrigins(env)[0];
+    const returnUrl = `${originHeader}/order.html?id=${encodeURIComponent(id)}&cf_order_id={order_id}`;
+    const workerOrigin = url.origin;
+    const notifyUrl = `${workerOrigin}/api/webhooks/cashfree`;
+
+    const cfOrder = await createCashfreeOrder(env, {
+      cfOrderId,
+      amountInr: bookingFee,
+      customerId: user.id,
+      customerEmail: user.email,
+      customerName: user.display_name,
+      returnUrl,
+      notifyUrl,
     });
-    await env.DB.prepare('UPDATE orders SET gateway_order_id = ?, updated_at = ? WHERE id = ? AND status = ?')
-      .bind(rzOrder.id, now(), id, 'ACCEPTED')
+
+    await env.DB.prepare(
+      'UPDATE orders SET gateway_order_id = ?, platform_fee_inr = ?, updated_at = ? WHERE id = ? AND status = ?'
+    )
+      .bind(cfOrderId, bookingFee, now(), id, 'ACCEPTED')
       .run();
+
     return json({
-      razorpay_order_id: rzOrder.id,
-      amount: order.amount_inr,
-      currency: 'INR',
-      key: env.RAZORPAY_KEY_ID,
-      name: 'RecordMate',
-      description: order.title,
-      prefill: { email: user.email, name: user.display_name },
-      order_id: id,
+      cashfree: true,
+      payment_session_id: cfOrder.payment_session_id,
+      cashfree_order_id: cfOrderId,
+      booking_fee_inr: bookingFee,
+      cashfree_env: String(env.CASHFREE_ENV || 'production').toLowerCase(),
     });
   } catch (e) {
-    console.error('Razorpay order creation failed', e);
+    console.error('Cashfree order creation failed', e);
     return err('Payment order creation failed', 502);
   }
 }
 
-// POST /api/webhooks/razorpay
-async function handleRazorpayWebhook(request, env) {
-  const signature = request.headers.get('X-Razorpay-Signature') || '';
+/**
+ * Server-to-server Cashfree order verification (NEVER trusts client status or amount).
+ * Calls GET /pg/orders/{order_id} with CASHFREE_SECRET_KEY to confirm PAID + exact BOOKING_FEE_INR.
+ */
+async function handleVerifyBooking(request, env, url, user, id) {
+  const order = await getOrder(env, id);
+  if (!order) return err('Order not found', 404);
+  if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
+  if (PAID_STATES.includes(order.status) || order.status === 'HANDOVER_READY' || order.status === 'COMPLETED') {
+    return json({ order: sanitizeOrder(order, user), alreadyPaid: true });
+  }
+  if (order.status !== 'ACCEPTED' || !order.gateway_order_id) {
+    return err('No pending Cashfree booking order found', 409);
+  }
+
+  const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
+  if (mode === 'PILOT_OFFLINE') {
+    return err('Verify booking is only for Cashfree mode', 400);
+  }
+
+  let cfOrder;
+  let cfPayments;
+  try {
+    cfOrder = await getCashfreeOrder(env, order.gateway_order_id);
+    cfPayments = await getCashfreeOrderPayments(env, order.gateway_order_id);
+  } catch (e) {
+    console.error('Cashfree order check failed', e);
+    return err('Unable to verify payment with Cashfree', 502);
+  }
+
+  const expectedFee = getBookingFeeInr(env);
+  if (!cfOrder || cfOrder.order_status !== 'PAID' || Number(cfOrder.order_amount) !== expectedFee) {
+    return json({ paid: false, status: cfOrder ? cfOrder.order_status : 'UNKNOWN' });
+  }
+
+  const paidPayment = Array.isArray(cfPayments)
+    ? cfPayments.find((p) => p.payment_status === 'SUCCESS')
+    : null;
+  const paymentId = paidPayment && paidPayment.cf_payment_id ? String(paidPayment.cf_payment_id) : `cf_${order.gateway_order_id}`;
+
+  const existing = await env.DB.prepare('SELECT id FROM orders WHERE gateway_payment_id = ?')
+    .bind(paymentId)
+    .first();
+  if (!existing) {
+    await lockOrderBookingPaid(env, order.id, order.gateway_order_id, paymentId);
+  }
+
+  const updated = await getOrder(env, id);
+  return json({ paid: true, order: sanitizeOrder(updated, user) });
+}
+
+// POST /api/webhooks/cashfree
+async function handleCashfreeWebhook(request, env) {
+  const timestamp = request.headers.get('x-webhook-timestamp') || '';
+  const signature = request.headers.get('x-webhook-signature') || '';
   const body = await request.text();
-  const valid = await verifyRazorpaySignature(env, body, signature);
-  if (!valid) return err('Invalid signature', 401);
+
+  const valid = await verifyCashfreeWebhookSignature(env, timestamp, body, signature);
+  if (!valid) return err('Invalid webhook signature', 401);
 
   let payload;
   try {
@@ -603,31 +724,36 @@ async function handleRazorpayWebhook(request, env) {
   } catch {
     return err('Invalid payload', 400);
   }
-  const payment = payload && payload.payload && payload.payload.payment && payload.payload.payment.entity;
-  if (!payment) return json({ ok: true });
 
-  const paymentId = payment.id;
+  const data = (payload && payload.data) || {};
+  const cfOrder = data.order || {};
+  const cfPayment = data.payment || {};
+  const cfOrderId = cfOrder.order_id ? String(cfOrder.order_id) : '';
+  const paymentId = cfPayment.cf_payment_id ? String(cfPayment.cf_payment_id) : '';
+  const paymentStatus = String(cfPayment.payment_status || '');
+  const orderAmount = Number(cfOrder.order_amount || cfPayment.payment_amount || 0);
+
+  if (!cfOrderId || !paymentId) return json({ ok: true });
+  if (paymentStatus !== 'SUCCESS') return json({ ok: true });
+
+  const expectedFee = getBookingFeeInr(env);
+  if (orderAmount !== expectedFee) {
+    console.warn('Webhook amount mismatch', orderAmount, expectedFee);
+    return json({ ok: true });
+  }
+
+  // Idempotency check (UNIQUE gateway_payment_id)
   const existing = await env.DB.prepare('SELECT id FROM orders WHERE gateway_payment_id = ?')
     .bind(paymentId)
     .first();
   if (existing) return json({ ok: true });
 
-  const rzOrderId = payment.order_id;
   const order = await env.DB.prepare('SELECT * FROM orders WHERE gateway_order_id = ?')
-    .bind(rzOrderId)
+    .bind(cfOrderId)
     .first();
-  if (!order) return json({ ok: true });
+  if (!order || order.status !== 'ACCEPTED') return json({ ok: true });
 
-  const ev = payload && payload.event ? String(payload.event) : '';
-  if (ev === 'payment.captured' || ev === 'payment.authorized') {
-    const otp = generateOtp();
-    const otpHash = await hashOtp(otp);
-    await env.DB.prepare(
-      "UPDATE orders SET status = 'PAID_LOCKED', gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, updated_at = ? WHERE id = ? AND gateway_order_id = ? AND status = 'ACCEPTED'"
-    )
-      .bind(paymentId, otpHash, otp, now(), order.id, rzOrderId)
-      .run();
-  }
+  await lockOrderBookingPaid(env, order.id, cfOrderId, paymentId);
   return json({ ok: true });
 }
 
@@ -636,7 +762,14 @@ async function handleHandoverReady(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.worker_id !== user.id) return err('Only the assigned worker can do this', 403);
-  if (order.status !== 'PAID_LOCKED') return err('Order must be PAID_LOCKED', 409);
+  if (!PAID_STATES.includes(order.status)) {
+    return err('Booking fee must be paid before marking handover ready', 409);
+  }
+
+  const worker = await getUserById(env, user.id);
+  if (!worker || !isValidUpiId(worker.payout_upi)) {
+    return err('Please save a valid Payout UPI ID in Profile before marking ready for handover', 400);
+  }
 
   const body = await readJson(request);
   const imageKey = body && body.image_key ? String(body.image_key) : '';
@@ -647,7 +780,7 @@ async function handleHandoverReady(request, env, url, user, id) {
   if (!obj) return err('Proof image not found in storage', 400);
 
   const res = await env.DB.prepare(
-    "UPDATE orders SET proof_image_key = ?, status = 'HANDOVER_READY', updated_at = ? WHERE id = ? AND status = 'PAID_LOCKED'"
+    "UPDATE orders SET proof_image_key = ?, status = 'HANDOVER_READY', updated_at = ? WHERE id = ? AND status IN ('BOOKING_PAID', 'PAID_LOCKED')"
   )
     .bind(imageKey, now(), id)
     .run();
@@ -658,18 +791,47 @@ async function handleHandoverReady(request, env, url, user, id) {
   return json({ order: sanitizeOrder(updated, user) });
 }
 
-// POST /api/orders/:id/confirm-handover   (worker only)
+// POST /api/orders/:id/confirm-handover   (worker only, brute-force protected at 5 attempts)
 async function handleConfirmHandover(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.worker_id !== user.id) return err('Only the assigned worker can do this', 403);
   if (order.status !== 'HANDOVER_READY') return err('Order must be HANDOVER_READY', 409);
 
+  const currentAttempts = Number(order.otp_attempts || 0);
+  if (currentAttempts >= 5) {
+    return err('OTP locked after 5 failed attempts. Order flagged for Admin review.', 423, {}, { locked: true });
+  }
+
   const body = await readJson(request);
   const otp = String((body && body.otp) || '').trim();
-  if (!otp) return err('OTP required', 400);
+  if (!otp || !/^\d{6}$/.test(otp)) return err('6-digit OTP required', 400);
+
   if (!order.handover_otp_hash || !(await otpMatches(otp, order.handover_otp_hash))) {
-    return err('Invalid handover OTP', 400);
+    const nextAttempts = currentAttempts + 1;
+    if (nextAttempts >= 5) {
+      await env.DB.prepare("UPDATE orders SET otp_attempts = ?, status = 'DISPUTED', updated_at = ? WHERE id = ?")
+        .bind(nextAttempts, now(), id)
+        .run();
+      await env.DB.prepare(
+        'INSERT INTO reports (id, order_id, reporter_id, reason, utr_image_key, status, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)'
+      )
+        .bind(uuid(), id, user.id, 'OTP locked after 5 failed handover attempts — requires Admin review', 'OPEN', now())
+        .run();
+      return err(
+        'Too many failed OTP attempts. OTP is now locked and order is flagged for Admin review.',
+        423,
+        {},
+        { locked: true, attempts_remaining: 0 }
+      );
+    }
+
+    await env.DB.prepare('UPDATE orders SET otp_attempts = ?, updated_at = ? WHERE id = ?')
+      .bind(nextAttempts, now(), id)
+      .run();
+    return err(`Invalid handover OTP (${5 - nextAttempts} attempts left)`, 400, {}, {
+      attempts_remaining: 5 - nextAttempts,
+    });
   }
 
   const res = await env.DB.prepare(
@@ -680,21 +842,6 @@ async function handleConfirmHandover(request, env, url, user, id) {
   const changes = res && res.meta ? res.meta.changes : 0;
   if (changes !== 1) return err('Order state changed', 409);
 
-  const mode = (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase();
-  if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID && order.gateway_payment_id) {
-    const worker = await getUserById(env, order.worker_id);
-    try {
-      await releaseHoldToWorker(
-        env,
-        worker && worker.gateway_account_id,
-        order.amount_inr - order.platform_fee_inr,
-        id,
-        order.gateway_payment_id
-      );
-    } catch (e) {
-      console.error('Route transfer release failed', e);
-    }
-  }
   const updated = await getOrder(env, id);
   return json({ order: sanitizeOrder(updated, user) });
 }
@@ -710,7 +857,7 @@ async function handleCancelOrder(request, env, url, user, id) {
 
   if (order.status === 'OPEN' || order.status === 'ACCEPTED') {
     if (!isCustomer(user, order) && user.role !== 'ADMIN') {
-      return err('Only the customer can cancel before payment', 403);
+      return err('Only the customer can cancel before booking payment', 403);
     }
     await env.DB.prepare(
       "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('OPEN', 'ACCEPTED')"
@@ -725,9 +872,9 @@ async function handleCancelOrder(request, env, url, user, id) {
     .bind(now(), id)
     .run();
   await env.DB.prepare(
-    'INSERT INTO reports (id, order_id, reporter_id, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    'INSERT INTO reports (id, order_id, reporter_id, reason, utr_image_key, status, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)'
   )
-    .bind(uuid(), id, user.id, 'Cancellation requested after payment - refund/dispute review', 'OPEN', now())
+    .bind(uuid(), id, user.id, 'Cancellation requested after booking fee - admin review', 'OPEN', now())
     .run();
   const updated = await getOrder(env, id);
   return json({ order: sanitizeOrder(updated, user), routedToDispute: true });
@@ -739,20 +886,29 @@ async function handleDispute(request, env, url, user, id) {
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
   if (order.status === 'DISPUTED') return err('Already disputed', 409);
-  if (!['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status)) {
+  if (!ACTIVE_CHAT_STATES.includes(order.status)) {
     return err('Disputes can only be raised on active paid orders', 409);
   }
 
   const body = await readJson(request);
   const reason = String((body && body.reason) || '').trim() || 'Dispute raised by order participant';
+  const utrImageKey = body && body.utr_image_key ? String(body.utr_image_key).trim() : null;
+
+  if (utrImageKey) {
+    if (orderIdFromKey(utrImageKey) !== id) {
+      return err('UTR screenshot does not belong to this order', 400);
+    }
+    const obj = await env.BUCKET.head(utrImageKey);
+    if (!obj) return err('UTR screenshot not found in storage', 400);
+  }
 
   await env.DB.prepare("UPDATE orders SET status = 'DISPUTED', updated_at = ? WHERE id = ?")
     .bind(now(), id)
     .run();
   await env.DB.prepare(
-    'INSERT INTO reports (id, order_id, reporter_id, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    'INSERT INTO reports (id, order_id, reporter_id, reason, utr_image_key, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
-    .bind(uuid(), id, user.id, reason.slice(0, 500), 'OPEN', now())
+    .bind(uuid(), id, user.id, reason.slice(0, 500), utrImageKey, 'OPEN', now())
     .run();
   const updated = await getOrder(env, id);
   return json({ order: sanitizeOrder(updated, user) });
@@ -796,8 +952,8 @@ async function handlePostMessage(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
-  if (!['PAID_LOCKED', 'HANDOVER_READY'].includes(order.status)) {
-    return err('Chat is only active after payment is locked and before completion', 403);
+  if (!ACTIVE_CHAT_STATES.includes(order.status)) {
+    return err('Chat is only active after booking fee is paid and before completion', 403);
   }
 
   const body = await readJson(request);
@@ -911,29 +1067,20 @@ async function handleAdminResolve(request, env, url, user, id) {
     await env.DB.prepare("UPDATE orders SET status = 'COMPLETED', updated_at = ? WHERE id = ?")
       .bind(now(), id)
       .run();
-    if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID) {
-      const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
-      try {
-        await releaseHoldToWorker(
-          env,
-          worker && worker.gateway_account_id,
-          order.amount_inr - order.platform_fee_inr,
-          id,
-          order.gateway_payment_id
-        );
-      } catch (e) {
-        console.error('Admin release failed', e);
-      }
-    }
   } else if (action === 'refund') {
     await env.DB.prepare("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?")
       .bind(now(), id)
       .run();
-    if (mode !== 'PILOT_OFFLINE' && env.RAZORPAY_KEY_ID && order.gateway_payment_id) {
+    if (mode === 'CASHFREE' && env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY && order.gateway_order_id) {
       try {
-        await triggerRefund(env, order.gateway_payment_id, order.amount_inr);
+        await triggerCashfreeRefund(
+          env,
+          order.gateway_order_id,
+          Number(order.platform_fee_inr || getBookingFeeInr(env)),
+          `ref_${id.slice(0, 24)}_${now().toString(36)}`
+        );
       } catch (e) {
-        console.error('Admin refund failed', e);
+        console.error('Cashfree booking refund failed', e);
       }
     }
   } else {
@@ -966,8 +1113,8 @@ async function handleApi(request, env, url, user) {
     if (seg[1] === 'request-otp' && method === 'POST') return handleRequestOtp(request, env);
     if (seg[1] === 'verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
   }
-  if (resource === 'webhooks' && seg[1] === 'razorpay' && seg.length === 2 && method === 'POST') {
-    return handleRazorpayWebhook(request, env);
+  if (resource === 'webhooks' && seg[1] === 'cashfree' && seg.length === 2 && method === 'POST') {
+    return handleCashfreeWebhook(request, env);
   }
 
   if (!user) return err('Authentication required', 401);
@@ -1008,6 +1155,7 @@ async function handleApi(request, env, url, user) {
       if (method === 'POST') {
         if (action === 'accept') return handleAcceptOrder(request, env, url, user, id);
         if (action === 'pay') return handlePayOrder(request, env, url, user, id);
+        if (action === 'verify-booking') return handleVerifyBooking(request, env, url, user, id);
         if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
         if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
         if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);
@@ -1068,7 +1216,7 @@ export default {
           url.pathname === '/api/auth/firebase' ||
           url.pathname === '/api/auth/request-otp' ||
           url.pathname === '/api/auth/verify-otp' ||
-          url.pathname === '/api/webhooks/razorpay';
+          url.pathname === '/api/webhooks/cashfree';
         const { user } = isPublic ? { user: null } : await getRequestUser(request, env);
         const resp = await handleApi(request, env, url, user);
         return withCors(resp, request, env);

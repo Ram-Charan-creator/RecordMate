@@ -77,6 +77,9 @@ async function acceptOrder(id) {
 async function payOrder(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST' });
 }
+async function verifyBooking(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/verify-booking`, { method: 'POST' });
+}
 async function handoverReady(id, imageKey) {
   return api(`/api/orders/${encodeURIComponent(id)}/handover-ready`, {
     method: 'POST',
@@ -92,10 +95,10 @@ async function confirmHandover(id, otp) {
 async function cancelOrder(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
-async function disputeOrder(id, reason) {
+async function disputeOrder(id, reason, utrImageKey) {
   return api(`/api/orders/${encodeURIComponent(id)}/dispute`, {
     method: 'POST',
-    body: reason ? { reason } : {},
+    body: { reason: reason || '', utr_image_key: utrImageKey || null },
   });
 }
 
@@ -233,6 +236,7 @@ function statusBadge(status) {
   const map = {
     OPEN: 'bg-orange-100 text-orange-800',
     ACCEPTED: 'bg-blue-100 text-blue-800',
+    BOOKING_PAID: 'bg-indigo-100 text-indigo-800',
     PAID_LOCKED: 'bg-indigo-100 text-indigo-800',
     HANDOVER_READY: 'bg-purple-100 text-purple-800',
     COMPLETED: 'bg-green-100 text-green-800',

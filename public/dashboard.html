@@ -19,7 +19,7 @@
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40;}
-  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:440px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
+  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:450px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
   .chip{border:1px solid #e5e7eb;background:#fff;color:#4b5563;border-radius:999px;padding:.35rem .85rem;font-size:.75rem;font-weight:600;white-space:nowrap;}
   .chip.active{background:#F97316;color:#fff;border-color:#F97316;}
   .nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;flex:1;padding:.5rem .25rem;font-size:.7rem;font-weight:600;color:#6b7280;}
@@ -49,7 +49,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Available Requests</h1>
-        <p class="text-xs text-gray-500">Accept a permitted record request and earn after handover OTP.</p>
+        <p class="text-xs text-gray-500">Accept a permitted record request &bull; get paid directly via UPI at handover.</p>
       </div>
       <span id="homeCount" class="text-xs font-medium text-gray-500"></span>
     </div>
@@ -93,28 +93,28 @@
   <!-- WALLET TAB -->
   <section id="viewWallet" class="hidden space-y-5">
     <div>
-      <h1 class="text-xl font-bold text-gray-900">Wallet &amp; Payouts</h1>
-      <p class="text-xs text-gray-500">Order holds, earnings, and settlement history (12% platform fee, min ₹20).</p>
+      <h1 class="text-xl font-bold text-gray-900">Wallet &amp; Direct UPI</h1>
+      <p class="text-xs text-gray-500">Flat ₹10 booking fee to lock orders &bull; 100% of worker pay goes directly to your UPI ID.</p>
     </div>
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Pending Payouts</div>
+        <div class="text-xs text-gray-500 mb-1">Pending Direct UPI</div>
         <div id="walPending" class="text-xl font-bold text-orange-600">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Held until handover OTP</div>
+        <div class="text-[11px] text-gray-400 mt-1">Active worker orders</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Total Earned</div>
+        <div class="text-xs text-gray-500 mb-1">Earned via UPI</div>
         <div id="walEarned" class="text-xl font-bold text-green-700">₹0</div>
         <div class="text-[11px] text-gray-400 mt-1">Completed worker orders</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">In Order Hold</div>
-        <div id="walHold" class="text-xl font-bold text-gray-900">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Your active paid orders</div>
+        <div class="text-xs text-gray-500 mb-1">Booking Fees Paid</div>
+        <div id="walFees" class="text-xl font-bold text-gray-900">₹0</div>
+        <div class="text-[11px] text-gray-400 mt-1">Flat ₹10 per locked order</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Total Spent</div>
+        <div class="text-xs text-gray-500 mb-1">Total Paid to Workers</div>
         <div id="walSpent" class="text-xl font-bold text-gray-900">₹0</div>
         <div class="text-[11px] text-gray-400 mt-1">Completed customer orders</div>
       </div>
@@ -122,11 +122,11 @@
 
     <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-orange-900">
       <div>
-        <strong>How payouts work:</strong> Payments stay safely held per order and settle after the customer's 6-digit handover OTP is confirmed.
+        <strong>Direct Worker UPI Flow:</strong> Customer pays a flat <strong>₹10 booking fee</strong> via Cashfree to unlock chat &amp; 6-digit OTP. At handover, customer scans your UPI QR to pay you directly!
         <span id="walUpiStatus" class="block mt-1 font-medium"></span>
       </div>
       <button type="button" onclick="switchNav('profile')" class="bg-white border border-orange-300 text-orange-700 font-semibold px-3 py-1.5 rounded-lg shrink-0 hover:bg-orange-100">
-        Payout settings
+        UPI settings
       </button>
     </div>
 
@@ -136,7 +136,7 @@
         <p class="text-sm text-gray-500">Loading activity...</p>
       </div>
       <div id="walTxEmpty" class="hidden surface border border-gray-200 rounded-xl text-center py-8 text-sm text-gray-500">
-        No paid transactions yet.
+        No transactions yet.
       </div>
     </div>
   </section>
@@ -145,7 +145,7 @@
   <section id="viewProfile" class="hidden max-w-xl mx-auto space-y-5">
     <div>
       <h1 class="text-xl font-bold text-gray-900">Profile &amp; Settings</h1>
-      <p class="text-xs text-gray-500">Manage your public display name and private payout details.</p>
+      <p class="text-xs text-gray-500">Manage your display name, theme, and UPI ID for receiving direct payments.</p>
     </div>
 
     <form id="profileForm" class="card space-y-4">
@@ -174,7 +174,7 @@
           <span id="profUpiBadge" class="text-[11px] font-semibold"></span>
         </div>
         <input id="profUpi" type="text" class="input" maxlength="80" placeholder="yourname@oksbi">
-        <p class="text-[11px] text-gray-400 mt-1">Never shared publicly. Add your UPI ID so your completed worker payouts can settle.</p>
+        <p class="text-[11px] text-gray-400 mt-1">Required before marking an order ready for handover. Used to generate your direct UPI QR for the customer.</p>
       </div>
 
       <button id="profSave" type="submit" class="btn-primary w-full text-sm">Save settings</button>
@@ -230,48 +230,63 @@
   </div>
 </nav>
 
-<!-- Create Request Modal -->
+<!-- Create Request Modal (with Page Count + Fair Price Calculator ₹3-₹5/page) -->
 <div id="createModalOverlay" class="overlay hidden" onclick="closeCreateModal()"></div>
 <div id="createModal" class="modal hidden">
   <h3 class="font-bold text-lg mb-4">Post a new request</h3>
-  <form id="createForm" class="space-y-4">
+  <form id="createForm" class="space-y-3.5">
     <div>
       <label class="block text-xs font-medium text-gray-600 mb-1" for="crTitle">Title</label>
-      <input id="crTitle" type="text" class="input" placeholder="e.g. Lab report formatting" required>
+      <input id="crTitle" type="text" class="input" placeholder="e.g. Physics record formatting" required>
     </div>
-    <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1" for="crCategory">Category</label>
-      <select id="crCategory" class="input">
-        <option value="FORMATTING">Formatting</option>
-        <option value="DIAGRAMS">Diagrams</option>
-        <option value="TRANSCRIPTION">Transcription</option>
-        <option value="NOTES">Reference notes</option>
-      </select>
-      <p class="text-xs text-gray-500 mt-1">Permitted record-related services only.</p>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crCategory">Category</label>
+        <select id="crCategory" class="input">
+          <option value="FORMATTING">Formatting</option>
+          <option value="DIAGRAMS">Diagrams</option>
+          <option value="TRANSCRIPTION">Transcription</option>
+          <option value="NOTES">Reference notes</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crPages">Number of pages</label>
+        <input id="crPages" type="number" class="input" value="20" min="1" max="1000" step="1" required>
+      </div>
     </div>
     <div>
       <label class="block text-xs font-medium text-gray-600 mb-1" for="crDesc">Description</label>
       <textarea id="crDesc" class="input" rows="3" placeholder="What do you need help with?" required></textarea>
     </div>
-    <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1" for="crAmount">Price (₹)</label>
-      <input id="crAmount" type="number" class="input" placeholder="500" min="10" step="1" required>
-      <p id="crFeePreview" class="text-[11px] text-gray-500 mt-1">12% platform fee (min ₹20) applies when paid.</p>
+    <div class="surface border border-gray-200 rounded-xl p-3 space-y-2">
+      <div class="flex items-center justify-between">
+        <label class="text-xs font-semibold text-gray-700" for="crAmount">Worker payment (₹)</label>
+        <span id="crFairRange" class="text-[11px] font-medium text-orange-600">Fair: ₹60 &ndash; ₹100 (₹3&ndash;₹5/page)</span>
+      </div>
+      <div class="flex gap-1.5">
+        <button type="button" onclick="applyRate(3)" class="chip text-[11px]">₹3/page</button>
+        <button type="button" onclick="applyRate(4)" class="chip text-[11px]">₹4/page</button>
+        <button type="button" onclick="applyRate(5)" class="chip text-[11px]">₹5/page</button>
+      </div>
+      <input id="crAmount" type="number" class="input" value="80" min="10" step="1" required>
+      <p id="crFeePreview" class="text-[11px] text-gray-500">Paid directly to worker via UPI at handover &bull; +₹10 flat booking fee to lock order.</p>
     </div>
-    <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1" for="crDeadline">Deadline</label>
-      <input id="crDeadline" type="datetime-local" class="input" required>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crDeadline">Deadline</label>
+        <input id="crDeadline" type="datetime-local" class="input" required>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crSpot">Campus handover spot</label>
+        <select id="crSpot" class="input">
+          <option value="MAIN_GATE">Main Gate</option>
+          <option value="LIBRARY">Library</option>
+          <option value="CANTEEN">Canteen</option>
+          <option value="DEPT_LOBBY">Department Lobby</option>
+        </select>
+      </div>
     </div>
-    <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1" for="crSpot">Campus handover spot</label>
-      <select id="crSpot" class="input">
-        <option value="MAIN_GATE">Main Gate</option>
-        <option value="LIBRARY">Library</option>
-        <option value="CANTEEN">Canteen</option>
-        <option value="DEPT_LOBBY">Department Lobby</option>
-      </select>
-    </div>
-    <div class="flex items-start gap-2 mt-2">
+    <div class="flex items-start gap-2 pt-1">
       <input type="checkbox" id="crTerms" class="mt-0.5" required>
       <label class="text-xs text-gray-600" for="crTerms">I confirm this is a permitted record-related service and not assessed academic work to be submitted as my own.</label>
     </div>
@@ -298,6 +313,25 @@ function defaultDeadlineLocal() {
   return new Date(dt.getTime() - offset).toISOString().slice(0, 16);
 }
 
+function updateFairCalculator(autoFill = false) {
+  const pages = Math.max(1, Math.round(Number(el('crPages').value || 1)));
+  const minP = Math.max(10, pages * 3);
+  const recP = Math.max(10, pages * 4);
+  const maxP = Math.max(10, pages * 5);
+  el('crFairRange').textContent = `Fair: ₹${minP} – ₹${maxP} (₹3–₹5/page)`;
+  if (autoFill) {
+    el('crAmount').value = recP;
+  }
+  const amt = Number(el('crAmount').value || 0);
+  el('crFeePreview').textContent = `Worker receives ${money(amt)} via direct UPI at handover • +₹10 flat booking fee to lock order.`;
+}
+
+window.applyRate = (rate) => {
+  const pages = Math.max(1, Math.round(Number(el('crPages').value || 1)));
+  el('crAmount').value = Math.max(10, pages * rate);
+  updateFairCalculator(false);
+};
+
 async function init() {
   currentUser = await me();
   if (!currentUser) {
@@ -317,15 +351,9 @@ async function init() {
   };
 
   el('crDeadline').value = defaultDeadlineLocal();
-  el('crAmount').addEventListener('input', () => {
-    const val = Number(el('crAmount').value || 0);
-    if (val >= 10) {
-      const fee = Math.min(Math.max(1, val - 1), Math.max(20, Math.round(val * 0.12)));
-      el('crFeePreview').textContent = `Worker receives ${money(val - fee)} • Platform fee ${money(fee)} (12%, min ₹20)`;
-    } else {
-      el('crFeePreview').textContent = '12% platform fee (min ₹20) applies when paid.';
-    }
-  });
+  el('crPages').addEventListener('input', () => updateFairCalculator(true));
+  el('crAmount').addEventListener('input', () => updateFairCalculator(false));
+  updateFairCalculator(true);
 
   document.querySelectorAll('#catFilters .chip').forEach((btn) => {
     btn.onclick = () => {
@@ -370,6 +398,7 @@ async function init() {
     const order = {
       title: el('crTitle').value.trim(),
       category: el('crCategory').value,
+      page_count: Math.max(1, Math.round(Number(el('crPages').value || 1))),
       description: el('crDesc').value.trim(),
       amount_inr: Number(el('crAmount').value),
       handover_spot: el('crSpot').value,
@@ -411,7 +440,7 @@ function fillProfileForm() {
       upiBadge.textContent = 'Saved';
       upiBadge.className = 'text-[11px] font-semibold text-green-700';
     } else {
-      upiBadge.textContent = 'Add UPI ID for payouts';
+      upiBadge.textContent = 'Add UPI ID to accept & earn';
       upiBadge.className = 'text-[11px] font-semibold text-orange-600';
     }
   }
@@ -456,9 +485,10 @@ function renderHomeOrders() {
     card.innerHTML = `
       <div class="flex justify-between items-start gap-3">
         <div>
-          <div class="flex gap-2 items-center mb-1.5">
+          <div class="flex flex-wrap gap-1.5 items-center mb-1.5">
             <span class="badge text-gray-700 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
-            <span class="text-xs text-gray-500">${escapeHtml(spotLabel(o.handover_spot))}</span>
+            <span class="text-xs text-gray-500">${Number(o.page_count || 1)} pages</span>
+            <span class="text-xs text-gray-500">&bull; ${escapeHtml(spotLabel(o.handover_spot))}</span>
           </div>
           <div class="font-semibold text-gray-900">${escapeHtml(o.title)}</div>
           <div class="text-sm text-gray-600 mt-1 line-clamp-2">${escapeHtml(o.description)}</div>
@@ -499,8 +529,8 @@ async function loadOrders() {
     if (o.status === 'OPEN' && !meIsCustomer) {
       actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
     } else if (o.status === 'ACCEPTED' && meIsCustomer) {
-      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay &amp; lock order</a>`;
-    } else if (['PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay ₹${Number(o.booking_fee_inr || 10)} booking fee</a>`;
+    } else if (['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Open order room</a>`;
     } else {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="border border-gray-300 rounded-lg py-2 text-sm text-gray-700 w-full text-center block hover:bg-gray-50">View order</a>`;
@@ -520,7 +550,7 @@ async function loadOrders() {
       </div>
       <div class="font-semibold text-gray-900 text-sm mb-1">${escapeHtml(o.title)}</div>
       <div class="flex justify-between items-center text-xs text-gray-500">
-        <div>${money(o.amount_inr)} &bull; due ${relativeTime(o.deadline_at)}</div>
+        <div>${money(o.amount_inr)} &bull; ${Number(o.page_count || 1)} pages &bull; due ${relativeTime(o.deadline_at)}</div>
         <div>${relativeTime(o.created_at)}</div>
       </div>
       <div class="mt-3">${actions}</div>
@@ -535,11 +565,11 @@ async function loadWallet() {
   const s = data.summary || {};
   el('walPending').textContent = money(s.pending_payout_inr);
   el('walEarned').textContent = money(s.total_earned_inr);
-  el('walHold').textContent = money(s.active_hold_inr);
+  el('walFees').textContent = money(s.booking_fees_paid_inr);
   el('walSpent').textContent = money(s.total_spent_inr);
   el('walUpiStatus').textContent = s.payout_upi
-    ? `Saved payout UPI: ${s.payout_upi}`
-    : 'Tip: Add your UPI ID under Profile so payouts can settle smoothly.';
+    ? `Your saved UPI ID: ${s.payout_upi}`
+    : 'Tip: Save your UPI ID under Profile before marking an order ready for handover.';
 
   const list = el('walTxList');
   list.innerHTML = '';
@@ -560,8 +590,8 @@ async function loadWallet() {
         <div class="text-xs text-gray-500">${escapeHtml(t.status.replace(/_/g, ' '))} &bull; ${relativeTime(t.updated_at)}</div>
       </div>
       <div class="text-right shrink-0">
-        <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : '-'}${money(t.net_inr)}</div>
-        <div class="text-[11px] text-gray-400">${isIn ? `After ${money(t.fee_inr)} fee` : 'Order payment'}</div>
+        <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : ''}${money(t.net_inr)}</div>
+        <div class="text-[11px] text-gray-400">${isIn ? 'Direct UPI to you' : `Booking fee ₹${t.booking_fee_inr} + UPI`}</div>
       </div>
     `;
     list.appendChild(row);
@@ -587,8 +617,9 @@ function closeCreateModal() {
   el('createModal').classList.add('hidden');
   el('crMsg').textContent = '';
   el('createForm').reset();
+  el('crPages').value = 20;
   el('crDeadline').value = defaultDeadlineLocal();
-  el('crFeePreview').textContent = '12% platform fee (min ₹20) applies when paid.';
+  updateFairCalculator(true);
 }
 
 init();

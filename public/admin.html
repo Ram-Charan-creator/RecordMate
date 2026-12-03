@@ -144,14 +144,23 @@ async function refreshAdmin() {
   } else {
     for (const rep of reports) {
       const div = document.createElement('div');
-      div.className = 'card p-3 flex justify-between items-center gap-3';
-      div.innerHTML = `
-        <div>
-          <div class="text-sm font-medium">${escapeHtml(rep.reason)}</div>
-          <div class="text-xs text-gray-500">Order #${escapeHtml(rep.order_id.slice(0, 6))} &bull; by ${escapeHtml(rep.reporter_name || 'Participant')} &bull; ${relativeTime(rep.created_at)}</div>
-        </div>
-        <a href="/order.html?id=${encodeURIComponent(rep.order_id)}" class="text-xs text-orange-600 hover:underline shrink-0">Inspect order</a>
-      `;
+      div.className = 'card p-3 flex flex-col sm:flex-row justify-between sm:items-center gap-3';
+      const info = document.createElement('div');
+      info.className = 'space-y-1';
+      info.innerHTML = `<div class="text-sm font-medium">${escapeHtml(rep.reason)}</div><div class="text-xs text-gray-500">Order #${escapeHtml(rep.order_id.slice(0, 6))} &bull; by ${escapeHtml(rep.reporter_name || 'Participant')} &bull; ${relativeTime(rep.created_at)}</div>`;
+      if (rep.utr_image_key) {
+        const img = document.createElement('img');
+        img.className = 'rounded border border-gray-200 max-h-32 object-contain cursor-pointer bg-white mt-1';
+        img.alt = 'UTR screenshot';
+        info.appendChild(img);
+        renderProtectedImage(img, rep.utr_image_key);
+      }
+      const link = document.createElement('a');
+      link.href = `/order.html?id=${encodeURIComponent(rep.order_id)}`;
+      link.className = 'text-xs text-orange-600 hover:underline shrink-0';
+      link.textContent = 'Inspect order';
+      div.appendChild(info);
+      div.appendChild(link);
       box.appendChild(div);
     }
   }

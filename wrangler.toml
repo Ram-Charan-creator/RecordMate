@@ -13,6 +13,8 @@ bucket_name = "recordmate-images"
 
 [vars]
 PAYMENTS_MODE = "PILOT_OFFLINE"
+BOOKING_FEE_INR = "10"
+CASHFREE_ENV = "production"
 EMAIL_PROVIDER = "log"
 DEV_MODE = "true"
 FIREBASE_PROJECT_ID = "proofly-ee1bd"

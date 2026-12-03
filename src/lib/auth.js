@@ -80,9 +80,6 @@ export async function otpMatches(otp, storedHash) {
   }
 }
 
-/**
- * Determine cookie attributes for cross-origin (Vercel <-> Workers) vs same-site subdomain vs local HTTP dev.
- */
 export function cookieOptions(request, env) {
   const url = new URL(request.url);
   const isHttps = url.protocol === 'https:' || env.COOKIE_SECURE === 'true';
@@ -137,7 +134,7 @@ export async function sendOtpEmail({ to, otp, env }) {
         from: env.EMAIL_FROM || 'RecordMate <noreply@recordmate.proveit.co.in>',
         to,
         subject: 'Your RecordMate login OTP',
-        html: `<p>Your 6-digit OTP is <b>${otp}</b>. It expires in 10 minutes.</p><p>If you did not request this, ignore this email.</p>`,
+        html: `<p>Your 6-digit OTP is <b>${otp}</b>. It expires in 10 minutes.</p>`,
       }),
     });
     return { accepted: res.ok, devOtp: isDev ? otp : undefined };
@@ -171,11 +168,27 @@ export async function sendOtpEmail({ to, otp, env }) {
 export const CATEGORIES = ['FORMATTING', 'DIAGRAMS', 'TRANSCRIPTION', 'NOTES'];
 export const HANDOVER_SPOTS = ['MAIN_GATE', 'LIBRARY', 'CANTEEN', 'DEPT_LOBBY'];
 export const ROLES = ['USER', 'ADMIN'];
+export const UPI_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
 
-export function computePlatformFee(amountInr) {
-  // 12% platform fee, minimum ₹20 (capped below amountInr for very small orders)
-  const pct = Math.round(amountInr * 0.12);
-  return Math.min(Math.max(1, amountInr - 1), Math.max(20, pct));
+export function isValidUpiId(upi) {
+  return typeof upi === 'string' && UPI_REGEX.test(upi.trim());
+}
+
+export function getBookingFeeInr(env) {
+  const n = Number(env && env.BOOKING_FEE_INR !== undefined ? env.BOOKING_FEE_INR : 10);
+  if (!Number.isFinite(n) || n < 1) return 10;
+  return Math.round(n);
+}
+
+export function buildUpiPayLink({ upiId, payeeName, amountInr, orderId }) {
+  if (!isValidUpiId(upiId)) return null;
+  const amount = Number(amountInr);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const pa = encodeURIComponent(upiId.trim());
+  const pn = encodeURIComponent(String(payeeName || 'RecordMate Worker').slice(0, 40));
+  const am = amount.toFixed(2);
+  const tn = encodeURIComponent(`RecordMate Order ${String(orderId || '').slice(0, 8)}`);
+  return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
 }
 
 export function isOrderParticipant(user, order) {

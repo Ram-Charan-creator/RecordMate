@@ -7,9 +7,9 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT UNIQUE NOT NULL,
   display_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'USER', -- 'USER' | 'ADMIN'
-  gateway_account_id TEXT,           -- Razorpay Route Linked Account ID (for workers)
+  gateway_account_id TEXT,
   campus_name TEXT,
-  payout_upi TEXT,                   -- Private worker UPI ID for settlements
+  payout_upi TEXT,                   -- Validated UPI ID for direct customer-to-worker payment
   is_blocked INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER
@@ -31,11 +31,13 @@ CREATE TABLE IF NOT EXISTS orders (
   title TEXT NOT NULL,
   category TEXT NOT NULL,            -- 'FORMATTING' | 'DIAGRAMS' | 'TRANSCRIPTION' | 'NOTES'
   description TEXT NOT NULL,
-  amount_inr INTEGER NOT NULL,       -- Whole rupees (e.g. 500)
-  platform_fee_inr INTEGER NOT NULL, -- Computed server-side (12%)
+  page_count INTEGER NOT NULL DEFAULT 1,
+  amount_inr INTEGER NOT NULL,       -- Worker payment (direct UPI at handover)
+  platform_fee_inr INTEGER NOT NULL, -- Flat booking fee from env.BOOKING_FEE_INR (default 10)
   handover_spot TEXT NOT NULL,       -- 'MAIN_GATE' | 'LIBRARY' | 'CANTEEN' | 'DEPT_LOBBY'
-  handover_otp_hash TEXT,            -- Generated on PAID_LOCKED
+  handover_otp_hash TEXT,            -- Generated on BOOKING_PAID
   handover_otp_plain TEXT,           -- Returned ONLY to customer_id
+  otp_attempts INTEGER NOT NULL DEFAULT 0, -- Brute-force lock at 5 failed attempts
   status TEXT NOT NULL DEFAULT 'OPEN',
   gateway_order_id TEXT,
   gateway_payment_id TEXT UNIQUE,    -- Prevents duplicate webhook processing
@@ -64,6 +66,7 @@ CREATE TABLE IF NOT EXISTS reports (
   order_id TEXT NOT NULL REFERENCES orders(id),
   reporter_id TEXT NOT NULL REFERENCES users(id),
   reason TEXT NOT NULL,
+  utr_image_key TEXT,                -- Optional R2 key for UTR / payment screenshot
   status TEXT NOT NULL DEFAULT 'OPEN', -- 'OPEN' | 'RESOLVED'
   admin_note TEXT,
   created_at INTEGER NOT NULL
