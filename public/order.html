@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/assets/theme.css">
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -233,7 +234,7 @@ async function init() {
   el('btnLogout').onclick = logout;
 
   if (params.get('cf_order_id')) {
-    await verifyBooking(orderId);
+    await verifyPayment(orderId);
   }
 
   await loadOrder();
@@ -610,7 +611,7 @@ async function handlePayClick() {
 
     // Ask backend to verify order status directly with Cashfree server-to-server
     for (let i = 0; i < 6; i++) {
-      const vr = await verifyBooking(orderId);
+      const vr = await verifyPayment(orderId);
       if (vr && vr.ok && vr.data && (vr.data.paid || vr.data.alreadyPaid)) {
         break;
       }

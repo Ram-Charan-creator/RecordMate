@@ -674,7 +674,7 @@ async function handlePayOrder(request, env, url, user, id) {
 
   // Cashfree Payment Gateway (server-side booking fee ONLY)
   try {
-    const cfOrderId = `rm_${id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${now().toString(36)}`;
+    const cfOrderId = `cf_${id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${now()}`;
     const originHeader = request.headers.get('Origin') || resolveAllowedOrigins(env)[0];
     const returnUrl = `${originHeader}/order.html?id=${encodeURIComponent(id)}&cf_order_id={order_id}`;
     const workerOrigin = url.origin;
@@ -699,6 +699,7 @@ async function handlePayOrder(request, env, url, user, id) {
     return json({
       cashfree: true,
       payment_session_id: cfOrder.payment_session_id,
+      cf_order_id: cfOrderId,
       cashfree_order_id: cfOrderId,
       booking_fee_inr: bookingFee,
       cashfree_env: String(env.CASHFREE_ENV || 'production').toLowerCase(),
@@ -1256,7 +1257,7 @@ async function handleApi(request, env, url, user) {
       if (method === 'POST') {
         if (action === 'accept') return handleAcceptOrder(request, env, url, user, id);
         if (action === 'pay') return handlePayOrder(request, env, url, user, id);
-        if (action === 'verify-booking') return handleVerifyBooking(request, env, url, user, id);
+        if (action === 'verify-payment' || action === 'verify-booking') return handleVerifyBooking(request, env, url, user, id);
         if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
         if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
         if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);

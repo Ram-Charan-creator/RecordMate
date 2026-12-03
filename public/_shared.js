@@ -77,8 +77,11 @@ async function acceptOrder(id) {
 async function payOrder(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST' });
 }
+async function verifyPayment(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/verify-payment`, { method: 'POST' });
+}
 async function verifyBooking(id) {
-  return api(`/api/orders/${encodeURIComponent(id)}/verify-booking`, { method: 'POST' });
+  return verifyPayment(id);
 }
 async function handoverReady(id, imageKey) {
   return api(`/api/orders/${encodeURIComponent(id)}/handover-ready`, {
