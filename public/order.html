@@ -60,7 +60,7 @@
         <p id="ordDesc" class="text-sm text-gray-600 mb-3"></p>
         <div class="space-y-2 text-sm">
           <div class="flex justify-between"><span class="text-gray-500">Category</span><span id="ordCategory" class="font-medium">--</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">Pages</span><span id="ordPages" class="font-medium">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Scope</span><span id="ordPages" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Worker pay (direct UPI)</span><span id="ordAmount" class="font-bold text-gray-900">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Booking fee</span><span id="ordFee" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Handover spot</span><span id="ordSpot" class="font-medium">--</span></div>
@@ -135,6 +135,7 @@
         <p id="ordProofMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
       </div>
 
+      <div id="ordTimerNotice" class="hidden card border-orange-200 bg-orange-50 text-xs text-orange-900 space-y-1.5"></div>
       <div id="ordActions" class="space-y-2"></div>
 
       <div>
@@ -359,7 +360,8 @@ function render() {
   el('ordStatusBadge').textContent = order.status.replace(/_/g, ' ');
   el('ordStatusBadge').className = 'badge shrink-0 ' + statusBadge(order.status);
   el('ordCategory').textContent = catLabel(order.category);
-  el('ordPages').textContent = `${Number(order.page_count || 1)} pages`;
+  const dCount = Number(order.diagram_count || 0);
+  el('ordPages').textContent = `${Number(order.page_count || 5)} pages${dCount ? `, ${dCount} diagrams` : ''}`;
   el('ordAmount').textContent = money(order.amount_inr);
   el('ordFee').textContent = money(bookingFee);
   el('ordSpot').textContent = spotLabel(order.handover_spot);
@@ -418,6 +420,22 @@ function render() {
   }
 
   el('ordActions').innerHTML = '';
+  const noticeEl = el('ordTimerNotice');
+  noticeEl.classList.add('hidden');
+  noticeEl.innerHTML = '';
+
+  if (order.status === 'OPEN' && Number(order.booking_paid || 0) === 1) {
+    noticeEl.classList.remove('hidden');
+    noticeEl.innerHTML = '<strong>Booking already paid:</strong> Customer already paid the ₹10 booking fee. Accepting unlocks chat &amp; handover immediately.';
+  } else if (order.status === 'ACCEPTED' && order.accept_expires_at) {
+    const minsLeft = Math.max(0, Math.ceil((Number(order.accept_expires_at) - Date.now()) / 60000));
+    noticeEl.classList.remove('hidden');
+    noticeEl.innerHTML = `<strong>2-hour lock timer:</strong> Pay ₹${bookingFee} within <strong>${minsLeft} min</strong> or this order auto-reopens to other workers.`;
+  } else if (order.is_overdue && meIsCustomer) {
+    noticeEl.classList.remove('hidden');
+    noticeEl.innerHTML = '<strong>Deadline passed without completion proof:</strong> You can re-open this order to find another worker (no extra ₹10 fee) or report an issue below.';
+  }
+
   if (order.status === 'OPEN' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
     const b = document.createElement('button');
     b.id = 'btnAccept';
@@ -440,6 +458,44 @@ function render() {
     b.textContent = `Pay ${money(bookingFee)} Booking Fee`;
     b.onclick = handlePayClick;
     el('ordActions').appendChild(b);
+  }
+
+  if (meIsCustomer && order.is_overdue) {
+    const rb = document.createElement('button');
+    rb.className = 'btn-primary text-sm py-2 w-full';
+    rb.textContent = 'Re-open for new worker (free)';
+    rb.onclick = async () => {
+      if (!confirm('Re-open this overdue order for a new worker? Your ₹10 booking fee stays paid.')) return;
+      const r = await reopenOverdueOrder(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Re-open failed');
+      }
+    };
+    el('ordActions').appendChild(rb);
+  }
+
+  if (
+    meIsCustomer &&
+    ['ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status) &&
+    Number(order.worker_switches || 0) < 1
+  ) {
+    const sb = document.createElement('button');
+    sb.className = 'btn-ghost text-sm py-2 w-full border-orange-300 text-orange-700 hover:bg-orange-50';
+    sb.textContent = 'Switch Worker (1 free switch)';
+    sb.onclick = async () => {
+      if (!confirm('Release current worker and re-open this request? You get 1 free switch and keep your ₹10 booking status.')) return;
+      const r = await switchWorker(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Switch worker failed');
+      }
+    };
+    el('ordActions').appendChild(sb);
   }
 
   if ((order.status === 'OPEN' || order.status === 'ACCEPTED') && meIsCustomer) {

@@ -95,6 +95,12 @@ async function confirmHandover(id, otp) {
 async function cancelOrder(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
+async function switchWorker(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/switch-worker`, { method: 'POST' });
+}
+async function reopenOverdueOrder(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/reopen-overdue`, { method: 'POST' });
+}
 async function disputeOrder(id, reason, utrImageKey) {
   return api(`/api/orders/${encodeURIComponent(id)}/dispute`, {
     method: 'POST',

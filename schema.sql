@@ -32,12 +32,16 @@ CREATE TABLE IF NOT EXISTS orders (
   category TEXT NOT NULL,            -- 'FORMATTING' | 'DIAGRAMS' | 'TRANSCRIPTION' | 'NOTES'
   description TEXT NOT NULL,
   page_count INTEGER NOT NULL DEFAULT 1,
+  diagram_count INTEGER NOT NULL DEFAULT 0,
   amount_inr INTEGER NOT NULL,       -- Worker payment (direct UPI at handover)
   platform_fee_inr INTEGER NOT NULL, -- Flat booking fee from env.BOOKING_FEE_INR (default 10)
   handover_spot TEXT NOT NULL,       -- 'MAIN_GATE' | 'LIBRARY' | 'CANTEEN' | 'DEPT_LOBBY'
   handover_otp_hash TEXT,            -- Generated on BOOKING_PAID
   handover_otp_plain TEXT,           -- Returned ONLY to customer_id
   otp_attempts INTEGER NOT NULL DEFAULT 0, -- Brute-force lock at 5 failed attempts
+  booking_paid INTEGER NOT NULL DEFAULT 0, -- Preserved across Switch Worker / Overdue reopen
+  worker_switches INTEGER NOT NULL DEFAULT 0, -- Max 1 free pre-handover switch
+  accepted_at INTEGER,               -- Used for 2-hour anti-lock expiry if unpaid
   status TEXT NOT NULL DEFAULT 'OPEN',
   gateway_order_id TEXT,
   gateway_payment_id TEXT UNIQUE,    -- Prevents duplicate webhook processing

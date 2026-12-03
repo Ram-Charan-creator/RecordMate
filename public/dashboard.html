@@ -239,19 +239,23 @@
       <label class="block text-xs font-medium text-gray-600 mb-1" for="crTitle">Title</label>
       <input id="crTitle" type="text" class="input" placeholder="e.g. Physics record formatting" required>
     </div>
+    <div>
+      <label class="block text-xs font-medium text-gray-600 mb-1" for="crCategory">Category</label>
+      <select id="crCategory" class="input">
+        <option value="FORMATTING">Formatting</option>
+        <option value="DIAGRAMS">Diagrams</option>
+        <option value="TRANSCRIPTION">Transcription</option>
+        <option value="NOTES">Reference notes</option>
+      </select>
+    </div>
     <div class="grid grid-cols-2 gap-3">
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="crCategory">Category</label>
-        <select id="crCategory" class="input">
-          <option value="FORMATTING">Formatting</option>
-          <option value="DIAGRAMS">Diagrams</option>
-          <option value="TRANSCRIPTION">Transcription</option>
-          <option value="NOTES">Reference notes</option>
-        </select>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crPages">Pages (min 5)</label>
+        <input id="crPages" type="number" class="input" value="20" min="5" max="1000" step="1" required>
       </div>
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="crPages">Number of pages</label>
-        <input id="crPages" type="number" class="input" value="20" min="1" max="1000" step="1" required>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crDiagrams">Diagrams (min 0)</label>
+        <input id="crDiagrams" type="number" class="input" value="0" min="0" max="500" step="1" required>
       </div>
     </div>
     <div>
@@ -259,16 +263,16 @@
       <textarea id="crDesc" class="input" rows="3" placeholder="What do you need help with?" required></textarea>
     </div>
     <div class="surface border border-gray-200 rounded-xl p-3 space-y-2">
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between gap-2">
         <label class="text-xs font-semibold text-gray-700" for="crAmount">Worker payment (₹)</label>
-        <span id="crFairRange" class="text-[11px] font-medium text-orange-600">Fair: ₹60 &ndash; ₹100 (₹3&ndash;₹5/page)</span>
+        <span id="crFairRange" class="text-[11px] font-medium text-orange-600">Min ₹60 &bull; Fair ₹60&ndash;₹100</span>
       </div>
       <div class="flex gap-1.5">
-        <button type="button" onclick="applyRate(3)" class="chip text-[11px]">₹3/page</button>
-        <button type="button" onclick="applyRate(4)" class="chip text-[11px]">₹4/page</button>
-        <button type="button" onclick="applyRate(5)" class="chip text-[11px]">₹5/page</button>
+        <button type="button" onclick="applyRate(3)" class="chip text-[11px]">Floor (₹3/pg)</button>
+        <button type="button" onclick="applyRate(4)" class="chip text-[11px]">₹4/pg</button>
+        <button type="button" onclick="applyRate(5)" class="chip text-[11px]">₹5/pg</button>
       </div>
-      <input id="crAmount" type="number" class="input" value="80" min="10" step="1" required>
+      <input id="crAmount" type="number" class="input" value="80" min="15" step="1" required>
       <p id="crFeePreview" class="text-[11px] text-gray-500">Paid directly to worker via UPI at handover &bull; +₹10 flat booking fee to lock order.</p>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -314,21 +318,24 @@ function defaultDeadlineLocal() {
 }
 
 function updateFairCalculator(autoFill = false) {
-  const pages = Math.max(1, Math.round(Number(el('crPages').value || 1)));
-  const minP = Math.max(10, pages * 3);
-  const recP = Math.max(10, pages * 4);
-  const maxP = Math.max(10, pages * 5);
-  el('crFairRange').textContent = `Fair: ₹${minP} – ₹${maxP} (₹3–₹5/page)`;
-  if (autoFill) {
-    el('crAmount').value = recP;
+  const pages = Math.max(5, Math.round(Number(el('crPages').value || 5)));
+  const diagrams = Math.max(0, Math.round(Number(el('crDiagrams').value || 0)));
+  const minFloor = pages * 3 + diagrams * 5;
+  const recP = pages * 4 + diagrams * 5;
+  const maxP = pages * 5 + diagrams * 10;
+  el('crAmount').min = minFloor;
+  el('crFairRange').textContent = `Min ₹${minFloor} • Fair ₹${minFloor}–₹${maxP}`;
+  if (autoFill || Number(el('crAmount').value || 0) < minFloor) {
+    el('crAmount').value = autoFill ? recP : minFloor;
   }
   const amt = Number(el('crAmount').value || 0);
-  el('crFeePreview').textContent = `Worker receives ${money(amt)} via direct UPI at handover • +₹10 flat booking fee to lock order.`;
+  el('crFeePreview').textContent = `Floor ₹${minFloor} (₹3/pg + ₹5/diagram) • +₹10 flat booking fee to lock order.`;
 }
 
 window.applyRate = (rate) => {
-  const pages = Math.max(1, Math.round(Number(el('crPages').value || 1)));
-  el('crAmount').value = Math.max(10, pages * rate);
+  const pages = Math.max(5, Math.round(Number(el('crPages').value || 5)));
+  const diagrams = Math.max(0, Math.round(Number(el('crDiagrams').value || 0)));
+  el('crAmount').value = pages * rate + diagrams * 5;
   updateFairCalculator(false);
 };
 
@@ -352,6 +359,7 @@ async function init() {
 
   el('crDeadline').value = defaultDeadlineLocal();
   el('crPages').addEventListener('input', () => updateFairCalculator(true));
+  el('crDiagrams').addEventListener('input', () => updateFairCalculator(true));
   el('crAmount').addEventListener('input', () => updateFairCalculator(false));
   updateFairCalculator(true);
 
@@ -398,7 +406,8 @@ async function init() {
     const order = {
       title: el('crTitle').value.trim(),
       category: el('crCategory').value,
-      page_count: Math.max(1, Math.round(Number(el('crPages').value || 1))),
+      page_count: Math.max(5, Math.round(Number(el('crPages').value || 5))),
+      diagram_count: Math.max(0, Math.round(Number(el('crDiagrams').value || 0))),
       description: el('crDesc').value.trim(),
       amount_inr: Number(el('crAmount').value),
       handover_spot: el('crSpot').value,
@@ -487,8 +496,9 @@ function renderHomeOrders() {
         <div>
           <div class="flex flex-wrap gap-1.5 items-center mb-1.5">
             <span class="badge text-gray-700 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
-            <span class="text-xs text-gray-500">${Number(o.page_count || 1)} pages</span>
+            <span class="text-xs text-gray-500">${Number(o.page_count || 5)}p${Number(o.diagram_count || 0) ? ` + ${Number(o.diagram_count)}d` : ''}</span>
             <span class="text-xs text-gray-500">&bull; ${escapeHtml(spotLabel(o.handover_spot))}</span>
+            ${Number(o.booking_paid || 0) === 1 ? '<span class="badge bg-green-100 text-green-800 text-[10px]">Booking Paid</span>' : ''}
           </div>
           <div class="font-semibold text-gray-900">${escapeHtml(o.title)}</div>
           <div class="text-sm text-gray-600 mt-1 line-clamp-2">${escapeHtml(o.description)}</div>
@@ -550,7 +560,7 @@ async function loadOrders() {
       </div>
       <div class="font-semibold text-gray-900 text-sm mb-1">${escapeHtml(o.title)}</div>
       <div class="flex justify-between items-center text-xs text-gray-500">
-        <div>${money(o.amount_inr)} &bull; ${Number(o.page_count || 1)} pages &bull; due ${relativeTime(o.deadline_at)}</div>
+        <div>${money(o.amount_inr)} &bull; ${Number(o.page_count || 5)}p${Number(o.diagram_count || 0) ? ` + ${Number(o.diagram_count)}d` : ''} &bull; due ${relativeTime(o.deadline_at)}</div>
         <div>${relativeTime(o.created_at)}</div>
       </div>
       <div class="mt-3">${actions}</div>
@@ -618,6 +628,7 @@ function closeCreateModal() {
   el('crMsg').textContent = '';
   el('createForm').reset();
   el('crPages').value = 20;
+  el('crDiagrams').value = 0;
   el('crDeadline').value = defaultDeadlineLocal();
   updateFairCalculator(true);
 }

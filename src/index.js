@@ -40,6 +40,33 @@ function uuid() {
 const PAID_STATES = ['BOOKING_PAID', 'PAID_LOCKED'];
 const ACTIVE_CHAT_STATES = ['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'];
 
+function acceptTimeoutMs(env) {
+  const n = Number(env && env.ACCEPT_TIMEOUT_MS !== undefined ? env.ACCEPT_TIMEOUT_MS : 2 * 60 * 60 * 1000);
+  return Number.isFinite(n) && n > 0 ? n : 2 * 60 * 60 * 1000;
+}
+
+async function reopenExpiredAcceptedOrders(env) {
+  const cutoff = now() - acceptTimeoutMs(env);
+  await env.DB.prepare(
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, gateway_order_id = NULL, status = 'OPEN', updated_at = ? " +
+      "WHERE status = 'ACCEPTED' AND accepted_at IS NOT NULL AND accepted_at < ?"
+  )
+    .bind(now(), cutoff)
+    .run();
+}
+
+async function expireSingleOrderIfNeeded(env, order) {
+  if (!order || order.status !== 'ACCEPTED' || !order.accepted_at) return order;
+  if (now() - Number(order.accepted_at) <= acceptTimeoutMs(env)) return order;
+  await env.DB.prepare(
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, gateway_order_id = NULL, status = 'OPEN', updated_at = ? " +
+      "WHERE id = ? AND status = 'ACCEPTED'"
+  )
+    .bind(now(), order.id)
+    .run();
+  return getOrder(env, order.id);
+}
+
 function resolveAllowedOrigins(env) {
   const raw = env.ALLOWED_ORIGIN || env.APP_ORIGIN || 'https://recordmate.proveit.co.in';
   return raw
@@ -445,6 +472,7 @@ async function handleWallet(request, env, url, user) {
 async function handleListOrders(request, env, url, user) {
   const rl = orderRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  await reopenExpiredAcceptedOrders(env);
   const scope = url.searchParams.get('scope');
   let orders;
   if (scope === 'mine') {
@@ -473,7 +501,8 @@ async function handleCreateOrder(request, env, url, user) {
   const title = String(body.title || '').trim();
   const category = String(body.category || '').trim();
   const description = String(body.description || '').trim();
-  const pageCount = Math.round(Number(body.page_count || 1));
+  const pageCount = Math.round(Number(body.page_count));
+  const diagramCount = Math.round(Number(body.diagram_count !== undefined ? body.diagram_count : 0));
   const amount = Math.round(Number(body.amount_inr));
   const handoverSpot = String(body.handover_spot || '').trim();
   const deadline = Number(body.deadline_at);
@@ -483,10 +512,16 @@ async function handleCreateOrder(request, env, url, user) {
   if (description.length < 5 || description.length > 2000) {
     return err('Description must be 5–2000 characters', 400);
   }
-  if (!Number.isFinite(pageCount) || pageCount < 1 || pageCount > 1000) {
-    return err('Page count must be between 1 and 1000', 400);
+  if (!Number.isFinite(pageCount) || pageCount < 5 || pageCount > 1000) {
+    return err('Page count must be between 5 and 1000', 400);
   }
-  if (!Number.isFinite(amount) || amount < 10) return err('Worker amount must be at least ₹10', 400);
+  if (!Number.isFinite(diagramCount) || diagramCount < 0 || diagramCount > 500) {
+    return err('Diagram count must be 0 or more', 400);
+  }
+  const minFairAmount = pageCount * 3 + diagramCount * 5;
+  if (!Number.isFinite(amount) || amount < minFairAmount) {
+    return err(`Minimum fair price is ₹${minFairAmount} (₹3/page + ₹5/diagram)`, 400);
+  }
   if (!HANDOVER_SPOTS.includes(handoverSpot)) return err('Invalid handover spot', 400);
   if (!Number.isFinite(deadline) || deadline <= now()) {
     return err('Deadline must be in the future', 400);
@@ -497,8 +532,8 @@ async function handleCreateOrder(request, env, url, user) {
   const id = uuid();
   const created = now();
   await env.DB.prepare(
-    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, page_count, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, otp_attempts, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
-      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, ?, ?, ?)'
+    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, page_count, diagram_count, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, otp_attempts, booking_paid, worker_switches, accepted_at, status, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
+      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, 0, NULL, ?, NULL, NULL, NULL, ?, ?, ?)'
   )
     .bind(
       id,
@@ -507,6 +542,7 @@ async function handleCreateOrder(request, env, url, user) {
       category,
       description,
       pageCount,
+      diagramCount,
       amount,
       bookingFee,
       handoverSpot,
@@ -522,13 +558,19 @@ async function handleCreateOrder(request, env, url, user) {
 }
 
 async function handleGetOrder(request, env, url, user, id) {
-  const order = await getOrder(env, id);
+  let order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
+  order = await expireSingleOrderIfNeeded(env, order);
 
   const customer = await getUserById(env, order.customer_id);
   const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
   const safe = sanitizeOrder(order, user);
+  const isOverdue = Boolean(PAID_STATES.includes(order.status) && now() > Number(order.deadline_at));
+  const acceptExpiresAt =
+    order.status === 'ACCEPTED' && order.accepted_at
+      ? Number(order.accepted_at) + acceptTimeoutMs(env)
+      : null;
 
   // Tamper-proof UPI pay link ONLY when status === 'HANDOVER_READY' and worker has a valid UPI ID
   let upiPayLink = null;
@@ -559,14 +601,17 @@ async function handleGetOrder(request, env, url, user, id) {
       worker_name: worker ? worker.display_name : null,
       worker_upi_id: workerUpiId,
       upi_pay_link: upiPayLink,
+      is_overdue: isOverdue,
+      accept_expires_at: acceptExpiresAt,
       reports: reportsRes.results || [],
     },
   });
 }
 
 async function handleAcceptOrder(request, env, url, user, id) {
-  const order = await getOrder(env, id);
+  let order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
+  order = await expireSingleOrderIfNeeded(env, order);
   if (order.status !== 'OPEN') return err('Order is no longer open', 409);
   if (order.customer_id === user.id) return err('You cannot accept your own request', 403);
   if (user.role === 'ADMIN') return err('Admins cannot accept orders', 403);
@@ -574,10 +619,12 @@ async function handleAcceptOrder(request, env, url, user, id) {
   const rl = orderRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
 
+  const ts = now();
+  const nextStatus = Number(order.booking_paid || 0) === 1 ? 'BOOKING_PAID' : 'ACCEPTED';
   const res = await env.DB.prepare(
-    "UPDATE orders SET worker_id = ?, status = 'ACCEPTED', updated_at = ? WHERE id = ? AND status = 'OPEN' AND customer_id != ?"
+    "UPDATE orders SET worker_id = ?, accepted_at = ?, status = ?, updated_at = ? WHERE id = ? AND status = 'OPEN' AND customer_id != ?"
   )
-    .bind(user.id, now(), id, user.id)
+    .bind(user.id, ts, nextStatus, ts, id, user.id)
     .run();
 
   const changes = res && res.meta ? res.meta.changes : 0;
@@ -592,7 +639,7 @@ async function lockOrderBookingPaid(env, orderId, cfOrderId, paymentId) {
   const otpHash = await hashOtp(otp);
   const bookingFee = getBookingFeeInr(env);
   const res = await env.DB.prepare(
-    "UPDATE orders SET status = 'BOOKING_PAID', platform_fee_inr = ?, gateway_order_id = COALESCE(gateway_order_id, ?), gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, otp_attempts = 0, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
+    "UPDATE orders SET status = 'BOOKING_PAID', booking_paid = 1, platform_fee_inr = ?, gateway_order_id = COALESCE(gateway_order_id, ?), gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, otp_attempts = 0, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
   )
     .bind(bookingFee, cfOrderId || null, paymentId, otpHash, otp, now(), orderId)
     .run();
@@ -600,9 +647,13 @@ async function lockOrderBookingPaid(env, orderId, cfOrderId, paymentId) {
 }
 
 async function handlePayOrder(request, env, url, user, id) {
-  const order = await getOrder(env, id);
+  let order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can pay', 403);
+  order = await expireSingleOrderIfNeeded(env, order);
+  if (order.status === 'OPEN') {
+    return err('Acceptance expired after 2 hours without payment; order reopened for workers.', 409);
+  }
   if (order.status !== 'ACCEPTED') return err('Order must be ACCEPTED before paying booking fee', 409);
 
   const bookingFee = getBookingFeeInr(env);
@@ -838,6 +889,56 @@ async function handleConfirmHandover(request, env, url, user, id) {
     "UPDATE orders SET status = 'COMPLETED', updated_at = ? WHERE id = ? AND status = 'HANDOVER_READY'"
   )
     .bind(now(), id)
+    .run();
+  const changes = res && res.meta ? res.meta.changes : 0;
+  if (changes !== 1) return err('Order state changed', 409);
+
+  const updated = await getOrder(env, id);
+  return json({ order: sanitizeOrder(updated, user) });
+}
+
+// POST /api/orders/:id/switch-worker (1 free switch before HANDOVER_READY, preserves booking_paid = 1)
+async function handleSwitchWorker(request, env, url, user, id) {
+  const order = await getOrder(env, id);
+  if (!order) return err('Order not found', 404);
+  if (order.customer_id !== user.id) return err('Only the customer can switch worker', 403);
+  if (!['ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status)) {
+    return err('Worker can only be switched before handover proof is uploaded', 409);
+  }
+  if (Number(order.worker_switches || 0) >= 1) {
+    return err('You have already used your 1 free worker switch on this order', 409);
+  }
+
+  const res = await env.DB.prepare(
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'OPEN', worker_switches = worker_switches + 1, updated_at = ? " +
+      "WHERE id = ? AND customer_id = ? AND worker_switches = 0 AND status IN ('ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED')"
+  )
+    .bind(now(), id, user.id)
+    .run();
+  const changes = res && res.meta ? res.meta.changes : 0;
+  if (changes !== 1) return err('Could not switch worker (order state changed)', 409);
+
+  const updated = await getOrder(env, id);
+  return json({ order: sanitizeOrder(updated, user) });
+}
+
+// POST /api/orders/:id/reopen-overdue (Anti-Lock Timer #2: BOOKING_PAID past deadline_at without HANDOVER_READY)
+async function handleReopenOverdue(request, env, url, user, id) {
+  const order = await getOrder(env, id);
+  if (!order) return err('Order not found', 404);
+  if (order.customer_id !== user.id) return err('Only the customer can reopen an overdue order', 403);
+  if (!PAID_STATES.includes(order.status)) {
+    return err('Only active BOOKING_PAID orders past deadline can be reopened', 409);
+  }
+  if (now() <= Number(order.deadline_at)) {
+    return err('Deadline has not passed yet', 409);
+  }
+
+  const res = await env.DB.prepare(
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'OPEN', booking_paid = 1, updated_at = ? " +
+      "WHERE id = ? AND customer_id = ? AND status IN ('BOOKING_PAID', 'PAID_LOCKED')"
+  )
+    .bind(now(), id, user.id)
     .run();
   const changes = res && res.meta ? res.meta.changes : 0;
   if (changes !== 1) return err('Order state changed', 409);
@@ -1159,6 +1260,8 @@ async function handleApi(request, env, url, user) {
         if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
         if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
         if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);
+        if (action === 'switch-worker') return handleSwitchWorker(request, env, url, user, id);
+        if (action === 'reopen-overdue') return handleReopenOverdue(request, env, url, user, id);
         if (action === 'dispute') return handleDispute(request, env, url, user, id);
       }
     }
