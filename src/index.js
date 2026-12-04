@@ -218,6 +218,8 @@ async function handleHealth(env) {
       db: dbOk,
       r2: r2Ok,
       payments_mode: (env.PAYMENTS_MODE || 'PILOT_OFFLINE').toUpperCase(),
+      cashfree_env: String(env.CASHFREE_ENV || 'production').toLowerCase(),
+      cashfree_configured: Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY),
       booking_fee_inr: getBookingFeeInr(env),
     },
     ok ? 200 : 503

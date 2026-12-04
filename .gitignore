@@ -1,0 +1,6 @@
+.dev.vars
+.dev.vars.*
+.wrangler/tmp/
+node_modules/
+*-err.log
+*-out.log
