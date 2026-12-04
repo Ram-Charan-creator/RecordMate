@@ -10,14 +10,16 @@ function cashfreeBaseUrl(env) {
 }
 
 export async function cashfreeRequest(env, method, path, body) {
-  if (!env.CASHFREE_APP_ID || !env.CASHFREE_SECRET_KEY) {
+  const appId = String((env && env.CASHFREE_APP_ID) || '').trim();
+  const secretKey = String((env && env.CASHFREE_SECRET_KEY) || '').trim();
+  if (!appId || !secretKey) {
     throw new Error('Cashfree credentials not configured');
   }
   const res = await fetch(`${cashfreeBaseUrl(env)}${path}`, {
     method,
     headers: {
-      'x-client-id': env.CASHFREE_APP_ID,
-      'x-client-secret': env.CASHFREE_SECRET_KEY,
+      'x-client-id': appId,
+      'x-client-secret': secretKey,
       'x-api-version': '2023-08-01',
       'Content-Type': 'application/json',
     },
@@ -45,7 +47,7 @@ export async function cashfreeRequest(env, method, path, body) {
  * Verified with crypto.subtle.verify (timing-safe).
  */
 export async function verifyCashfreeWebhookSignature(env, timestamp, rawBody, signature) {
-  const secret = env && env.CASHFREE_SECRET_KEY;
+  const secret = String((env && env.CASHFREE_SECRET_KEY) || '').trim();
   if (!secret || !timestamp || !signature) return false;
   try {
     const bin = atob(String(signature).trim());
