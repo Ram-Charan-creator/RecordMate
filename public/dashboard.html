@@ -320,22 +320,22 @@ function defaultDeadlineLocal() {
 function updateFairCalculator(autoFill = false) {
   const pages = Math.max(5, Math.round(Number(el('crPages').value || 5)));
   const diagrams = Math.max(0, Math.round(Number(el('crDiagrams').value || 0)));
-  const minFloor = pages * 3 + diagrams * 5;
-  const recP = pages * 4 + diagrams * 5;
-  const maxP = pages * 5 + diagrams * 10;
+  const minFloor = pages * 3 + diagrams * 10;
+  const recP = pages * 4 + diagrams * 10;
+  const maxP = pages * 5 + diagrams * 15;
   el('crAmount').min = minFloor;
   el('crFairRange').textContent = `Min ₹${minFloor} • Fair ₹${minFloor}–₹${maxP}`;
   if (autoFill || Number(el('crAmount').value || 0) < minFloor) {
     el('crAmount').value = autoFill ? recP : minFloor;
   }
   const amt = Number(el('crAmount').value || 0);
-  el('crFeePreview').textContent = `Floor ₹${minFloor} (₹3/pg + ₹5/diagram) • +₹10 flat booking fee to lock order.`;
+  el('crFeePreview').textContent = `Floor ₹${minFloor} (₹3/pg + ₹10/diagram) • +₹10 flat booking fee to lock order.`;
 }
 
 window.applyRate = (rate) => {
   const pages = Math.max(5, Math.round(Number(el('crPages').value || 5)));
   const diagrams = Math.max(0, Math.round(Number(el('crDiagrams').value || 0)));
-  el('crAmount').value = pages * rate + diagrams * 5;
+  el('crAmount').value = pages * rate + diagrams * 10;
   updateFairCalculator(false);
 };
 

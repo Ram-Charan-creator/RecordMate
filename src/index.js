@@ -372,7 +372,7 @@ async function handleUpdateProfile(request, env, url, user) {
 
   const displayName = String(body.display_name || user.display_name || '').trim();
   const campusName = String(body.campus_name || '').trim();
-  const payoutUpi = String(body.payout_upi || '').trim();
+  const payoutUpi = String(body.payout_upi !== undefined ? body.payout_upi : (body.upi_id || '')).trim();
 
   if (displayName.length < 2 || displayName.length > 50) {
     return err('Display name must be 2–50 characters', 400);
@@ -518,9 +518,9 @@ async function handleCreateOrder(request, env, url, user) {
   if (!Number.isFinite(diagramCount) || diagramCount < 0 || diagramCount > 500) {
     return err('Diagram count must be 0 or more', 400);
   }
-  const minFairAmount = pageCount * 3 + diagramCount * 5;
+  const minFairAmount = pageCount * 3 + diagramCount * 10;
   if (!Number.isFinite(amount) || amount < minFairAmount) {
-    return err(`Minimum fair price is ₹${minFairAmount} (₹3/page + ₹5/diagram)`, 400);
+    return err(`Minimum fair price is ₹${minFairAmount} (₹3/page + ₹10/diagram)`, 400);
   }
   if (!HANDOVER_SPOTS.includes(handoverSpot)) return err('Invalid handover spot', 400);
   if (!Number.isFinite(deadline) || deadline <= now()) {
