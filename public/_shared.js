@@ -74,14 +74,23 @@ async function getOrder(id) {
 async function acceptOrder(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/accept`, { method: 'POST' });
 }
+async function createPayment(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/create-payment`, { method: 'POST' });
+}
 async function payOrder(id) {
-  return api(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST' });
+  return createPayment(id);
 }
 async function verifyPayment(id) {
   return api(`/api/orders/${encodeURIComponent(id)}/verify-payment`, { method: 'POST' });
 }
 async function verifyBooking(id) {
   return verifyPayment(id);
+}
+async function approveOrder(id) {
+  return api(`/api/orders/${encodeURIComponent(id)}/approve`, { method: 'POST' });
+}
+async function retryPayout(id) {
+  return api(`/api/admin/retry-payout/${encodeURIComponent(id)}`, { method: 'POST' });
 }
 async function handoverReady(id, imageKey) {
   return api(`/api/orders/${encodeURIComponent(id)}/handover-ready`, {
@@ -243,11 +252,15 @@ function money(inr) {
 }
 function statusBadge(status) {
   const map = {
+    CREATED: 'bg-orange-100 text-orange-800',
     OPEN: 'bg-orange-100 text-orange-800',
+    PAID_ESCROW: 'bg-indigo-100 text-indigo-800',
     ACCEPTED: 'bg-blue-100 text-blue-800',
-    BOOKING_PAID: 'bg-indigo-100 text-indigo-800',
-    PAID_LOCKED: 'bg-indigo-100 text-indigo-800',
+    HANDOVER_SUBMITTED: 'bg-purple-100 text-purple-800',
     HANDOVER_READY: 'bg-purple-100 text-purple-800',
+    COMPLETED_APPROVED: 'bg-teal-100 text-teal-800',
+    PAYOUT_QUEUED: 'bg-yellow-100 text-yellow-800',
+    PAID_OUT: 'bg-green-100 text-green-800',
     COMPLETED: 'bg-green-100 text-green-800',
     CANCELLED: 'bg-red-100 text-red-800',
     DISPUTED: 'bg-gray-100 text-gray-800',

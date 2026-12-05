@@ -13,8 +13,9 @@ bucket_name = "recordmate-images"
 
 [vars]
 PAYMENTS_MODE = "CASHFREE"
-BOOKING_FEE_INR = "10"
 CASHFREE_ENV = "sandbox"
+PLATFORM_COMMISSION_PERCENT = "12"
+BOOKING_FEE_INR = "10"
 EMAIL_PROVIDER = "log"
 DEV_MODE = "true"
 FIREBASE_PROJECT_ID = "proofly-ee1bd"

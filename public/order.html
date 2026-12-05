@@ -8,7 +8,6 @@
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   body{font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#FFFFFF;color:#111827}
@@ -62,8 +61,9 @@
         <div class="space-y-2 text-sm">
           <div class="flex justify-between"><span class="text-gray-500">Category</span><span id="ordCategory" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Scope</span><span id="ordPages" class="font-medium">--</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">Worker pay (direct UPI)</span><span id="ordAmount" class="font-bold text-gray-900">--</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">Booking fee</span><span id="ordFee" class="font-medium">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Total paid</span><span id="ordAmount" class="font-bold text-gray-900">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Platform fee (12%)</span><span id="ordFee" class="text-gray-500">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Worker payout (88%)</span><span id="ordWorkerPayout" class="font-semibold text-green-700">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Handover spot</span><span id="ordSpot" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Deadline</span><span id="ordDeadline" class="font-medium">--</span></div>
         </div>
@@ -80,6 +80,9 @@
         <div id="ordStepper" class="flex items-start justify-between gap-1 text-center"></div>
       </div>
 
+      <div id="ordTimerNotice" class="hidden card border-orange-200 bg-orange-50 text-xs text-orange-900 space-y-1.5"></div>
+      <div id="ordPayoutNotice" class="hidden card border-green-200 bg-green-50 text-xs text-green-900 space-y-1"></div>
+
       <!-- Customer 6-digit Handover OTP -->
       <div id="ordOtpCard" class="hidden card border-orange-200 bg-orange-50">
         <div class="text-xs font-semibold text-orange-800 mb-2">Your 6-digit handover OTP</div>
@@ -87,25 +90,7 @@
           <span id="ordOtp" class="text-2xl font-mono font-bold text-orange-800 tracking-widest">------</span>
           <button id="btnCopyOtp" type="button" class="text-xs text-orange-600 hover:underline font-medium">Copy</button>
         </div>
-        <p class="text-xs text-orange-700 mt-2">Share this OTP with the worker only after inspecting the completed record and paying via UPI at handover.</p>
-      </div>
-
-      <!-- Direct Worker UPI Payment + QR (Customer only at HANDOVER_READY) -->
-      <div id="ordUpiPayCard" class="hidden card border-green-200 bg-green-50 space-y-3">
-        <div class="flex items-center justify-between">
-          <div class="text-xs font-semibold text-green-900 uppercase tracking-wider">Pay Worker Directly via UPI</div>
-          <span id="ordUpiAmountBadge" class="badge bg-green-700 text-white">--</span>
-        </div>
-        <div class="text-xs text-gray-700">
-          Verified Worker UPI ID: <strong id="ordWorkerUpi" class="font-mono text-gray-900">--</strong>
-        </div>
-        <div class="flex justify-center bg-white p-3 rounded-xl border border-gray-200">
-          <div id="ordUpiQr"></div>
-        </div>
-        <a id="btnUpiPayApp" href="#" class="btn-primary text-sm py-2.5 w-full text-center block">
-          Open UPI App to Pay
-        </a>
-        <p class="text-[11px] text-gray-600">Scan with GPay / PhonePe / Paytm or tap the button on mobile, then share your 6-digit OTP to finish.</p>
+        <p class="text-xs text-orange-700 mt-2">Approve work above or share this OTP at handover to trigger worker payout.</p>
       </div>
 
       <!-- Completion Proof Image -->
@@ -119,33 +104,31 @@
         <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Confirm physical handover</div>
         <div class="text-sm text-gray-600">Enter the 6-digit OTP shown by the customer:</div>
         <div class="otp-box" id="ordOtpInputs"></div>
-        <button id="btnConfirmHandover" type="button" class="btn-primary text-sm py-2 w-full">Confirm handover</button>
+        <button id="btnConfirmHandover" type="button" class="btn-primary text-sm py-2 w-full">Confirm handover &amp; release payout</button>
         <p id="ordConfirmMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
       </div>
 
       <!-- Worker Upload Proof -->
       <div id="ordProofCard" class="hidden card space-y-3">
         <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Upload completion proof</div>
-        <p class="text-xs text-gray-500">Make sure your Payout UPI ID is saved in <a href="/dashboard.html" class="text-orange-600 underline">Profile</a> before marking ready.</p>
+        <p class="text-xs text-gray-500">Save your Payout UPI ID or Bank Account in <a href="/dashboard.html" class="text-orange-600 underline">Profile</a> before submitting proof.</p>
         <label class="block border border-dashed border-gray-300 rounded-lg p-4 text-center text-sm text-gray-600 cursor-pointer hover:border-orange-400" id="ordProofLabel">
           <input type="file" id="ordProofFile" class="hidden" accept="image/jpeg,image/png,image/webp">
           <span id="ordProofLabelText">Choose proof photo (JPEG/PNG/WebP)</span>
         </label>
         <div id="ordProofPreview" class="mt-2"></div>
-        <button id="btnMarkReady" type="button" class="btn-primary text-sm py-2 w-full" disabled>Mark ready for handover</button>
+        <button id="btnMarkReady" type="button" class="btn-primary text-sm py-2 w-full" disabled>Submit proof for approval</button>
         <p id="ordProofMsg" class="text-xs text-red-600 min-h-[1.2rem]"></p>
       </div>
 
-      <div id="ordTimerNotice" class="hidden card border-orange-200 bg-orange-50 text-xs text-orange-900 space-y-1.5"></div>
       <div id="ordActions" class="space-y-2"></div>
 
       <div>
         <button id="btnDispute" type="button" class="hidden w-full border border-red-200 rounded-lg py-2 text-sm text-red-700 hover:bg-red-50 flex items-center justify-center gap-2 font-medium">
-          Report issue / Dispute (with UTR screenshot)
+          Report issue / Dispute
         </button>
       </div>
 
-      <!-- Dispute Reports Display -->
       <div id="ordReportsCard" class="hidden card space-y-2 border-red-200">
         <div class="text-xs font-semibold text-red-700 uppercase tracking-wider">Dispute reports</div>
         <div id="ordReportsList" class="space-y-2"></div>
@@ -179,20 +162,20 @@
   </div>
 </main>
 
-<!-- Dispute + UTR Screenshot Modal -->
+<!-- Dispute Modal -->
 <div id="disputeOverlay" class="overlay hidden" onclick="closeDisputeModal()"></div>
 <div id="disputeModal" class="modal hidden space-y-3">
   <h3 class="font-bold text-lg text-gray-900">Report issue / Raise dispute</h3>
-  <p class="text-xs text-gray-500">Describe the issue and optionally attach your UPI payment (UTR) screenshot for Admin review.</p>
+  <p class="text-xs text-gray-500">Describe the issue and optionally attach screenshot evidence for Admin review.</p>
   <div>
     <label class="block text-xs font-medium text-gray-600 mb-1" for="dispReason">Reason</label>
-    <textarea id="dispReason" class="input text-sm" rows="3" placeholder="e.g. Paid via UPI, UTR attached, worker not confirming OTP"></textarea>
+    <textarea id="dispReason" class="input text-sm" rows="3" placeholder="Describe what happened"></textarea>
   </div>
   <div>
-    <label class="block text-xs font-medium text-gray-600 mb-1">UTR / Payment screenshot (optional)</label>
+    <label class="block text-xs font-medium text-gray-600 mb-1">Evidence screenshot (optional)</label>
     <label class="block border border-dashed border-gray-300 rounded-lg p-3 text-center text-xs text-gray-600 cursor-pointer hover:border-orange-400">
       <input type="file" id="dispUtrFile" class="hidden" accept="image/jpeg,image/png,image/webp">
-      <span id="dispUtrLabel">Choose UTR screenshot (JPEG/PNG/WebP)</span>
+      <span id="dispUtrLabel">Choose screenshot (JPEG/PNG/WebP)</span>
     </label>
   </div>
   <div class="flex gap-2 pt-1">
@@ -221,7 +204,6 @@ let proofUploadKey = null;
 let chatImageKey = null;
 let disputeUtrKey = null;
 let confirmOtp = '';
-let lastQrLink = '';
 
 async function init() {
   currentUser = await me();
@@ -301,13 +283,13 @@ async function init() {
   el('dispUtrFile').addEventListener('change', async (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
-    el('dispUtrLabel').textContent = 'Uploading UTR screenshot...';
+    el('dispUtrLabel').textContent = 'Uploading screenshot...';
     const r = await uploadImage(f, orderId);
     if (r && r.ok) {
       disputeUtrKey = r.key;
       el('dispUtrLabel').textContent = `Attached: ${f.name}`;
     } else {
-      el('dispUtrLabel').textContent = 'Choose UTR screenshot (JPEG/PNG/WebP)';
+      el('dispUtrLabel').textContent = 'Choose screenshot (JPEG/PNG/WebP)';
       el('dispMsg').textContent = (r && r.error) || 'Upload failed';
     }
   });
@@ -345,16 +327,21 @@ async function loadOrder() {
 }
 
 function statusIndex(s) {
-  const normalized = s === 'PAID_LOCKED' ? 'BOOKING_PAID' : s;
-  const seq = ['OPEN', 'ACCEPTED', 'BOOKING_PAID', 'HANDOVER_READY', 'COMPLETED'];
-  return seq.indexOf(normalized);
+  if (s === 'OPEN' || s === 'CREATED') return 0;
+  if (s === 'PAID_ESCROW' || s === 'BOOKING_PAID' || s === 'PAID_LOCKED') return 1;
+  if (s === 'ACCEPTED') return 2;
+  if (s === 'HANDOVER_SUBMITTED' || s === 'HANDOVER_READY') return 3;
+  if (['COMPLETED_APPROVED', 'PAYOUT_QUEUED', 'PAID_OUT', 'COMPLETED'].includes(s)) return 4;
+  return -1;
 }
 
 function render() {
   if (!order) return;
   const meIsCustomer = order.customer_id === currentUser.id;
   const meIsWorker = order.worker_id === currentUser.id;
-  const bookingFee = Number(order.booking_fee_inr || order.platform_fee_inr || 10);
+  const totalAmt = Number(order.total_amount || order.amount_inr || 0);
+  const feeAmt = Number(order.platform_fee || order.platform_fee_inr || 0);
+  const workerNet = Number(order.worker_payout || Math.max(0, totalAmt - feeAmt));
 
   el('ordTitle').textContent = order.title;
   el('ordDesc').textContent = order.description;
@@ -363,14 +350,15 @@ function render() {
   el('ordCategory').textContent = catLabel(order.category);
   const dCount = Number(order.diagram_count || 0);
   el('ordPages').textContent = `${Number(order.page_count || 5)} pages${dCount ? `, ${dCount} diagrams` : ''}`;
-  el('ordAmount').textContent = money(order.amount_inr);
-  el('ordFee').textContent = money(bookingFee);
+  el('ordAmount').textContent = money(totalAmt);
+  el('ordFee').textContent = money(feeAmt);
+  el('ordWorkerPayout').textContent = money(workerNet);
   el('ordSpot').textContent = spotLabel(order.handover_spot);
   el('ordDeadline').textContent = relativeTime(order.deadline_at);
   el('ordCustomer').textContent = order.customer_name || (meIsCustomer ? 'You' : '--');
-  el('ordWorker').textContent = order.worker_name || (meIsWorker ? 'You' : 'Not assigned');
+  el('ordWorker').textContent = order.worker_name || (meIsWorker ? 'You' : 'Not assigned yet');
 
-  const steps = ['OPEN', 'ACCEPTED', 'BOOKING_PAID', 'HANDOVER_READY', 'COMPLETED'];
+  const steps = ['CREATED', 'PAID ESCROW', 'ACCEPTED', 'SUBMITTED', 'PAID OUT'];
   const idx = statusIndex(order.status);
   el('ordStepper').innerHTML = steps
     .map((s, i) => {
@@ -384,35 +372,17 @@ function render() {
           ? 'bg-orange-500 text-white border-orange-500'
           : 'border-gray-300 text-gray-400');
       const lc = active ? 'font-semibold text-[10px] text-gray-900' : 'text-[10px] text-gray-500';
-      return `<div class="flex-1 flex flex-col items-center"><div class="${cls} mb-1">${i + 1}</div><div class="${lc}">${s.replace(/_/g, ' ')}</div></div>`;
+      return `<div class="flex-1 flex flex-col items-center"><div class="${cls} mb-1">${i + 1}</div><div class="${lc}">${s}</div></div>`;
     })
     .join('');
 
   const showOtp = Boolean(
     meIsCustomer &&
       order.handover_otp &&
-      ['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY', 'COMPLETED'].includes(order.status)
+      ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'COMPLETED_APPROVED', 'PAYOUT_QUEUED', 'PAID_OUT', 'COMPLETED'].includes(order.status)
   );
   el('ordOtpCard').classList.toggle('hidden', !showOtp);
   if (showOtp) el('ordOtp').textContent = order.handover_otp;
-
-  // Direct Worker UPI Pay + QR (only at HANDOVER_READY with server-generated upi_pay_link)
-  const showUpi = Boolean(meIsCustomer && order.status === 'HANDOVER_READY' && order.upi_pay_link);
-  el('ordUpiPayCard').classList.toggle('hidden', !showUpi);
-  if (showUpi) {
-    el('ordUpiAmountBadge').textContent = money(order.amount_inr);
-    el('ordWorkerUpi').textContent = order.worker_upi_id || '';
-    el('btnUpiPayApp').href = order.upi_pay_link;
-    if (lastQrLink !== order.upi_pay_link && window.QRCode) {
-      lastQrLink = order.upi_pay_link;
-      el('ordUpiQr').innerHTML = '';
-      new window.QRCode(el('ordUpiQr'), {
-        text: order.upi_pay_link,
-        width: 176,
-        height: 176,
-      });
-    }
-  }
 
   const showProofView = Boolean(order.proof_image_key);
   el('ordUploadedProofCard').classList.toggle('hidden', !showProofView);
@@ -420,28 +390,43 @@ function render() {
     renderProtectedImage(el('ordProofImageView'), order.proof_image_key);
   }
 
-  el('ordActions').innerHTML = '';
   const noticeEl = el('ordTimerNotice');
   noticeEl.classList.add('hidden');
   noticeEl.innerHTML = '';
+  const payoutEl = el('ordPayoutNotice');
+  payoutEl.classList.add('hidden');
+  payoutEl.innerHTML = '';
 
-  if (order.status === 'OPEN' && Number(order.booking_paid || 0) === 1) {
+  if (order.status === 'PAID_ESCROW') {
     noticeEl.classList.remove('hidden');
-    noticeEl.innerHTML = '<strong>Booking already paid:</strong> Customer already paid the ₹10 booking fee. Accepting unlocks chat &amp; handover immediately.';
-  } else if (order.status === 'ACCEPTED' && order.accept_expires_at) {
-    const minsLeft = Math.max(0, Math.ceil((Number(order.accept_expires_at) - Date.now()) / 60000));
-    noticeEl.classList.remove('hidden');
-    noticeEl.innerHTML = `<strong>2-hour lock timer:</strong> Pay ₹${bookingFee} within <strong>${minsLeft} min</strong> or this order auto-reopens to other workers.`;
+    noticeEl.innerHTML = '<strong>Escrow funded:</strong> Payment received in Cashfree. Waiting for a worker to accept this request.';
   } else if (order.is_overdue && meIsCustomer) {
     noticeEl.classList.remove('hidden');
-    noticeEl.innerHTML = '<strong>Deadline passed without completion proof:</strong> You can re-open this order to find another worker (no extra ₹10 fee) or report an issue below.';
+    noticeEl.innerHTML = '<strong>Deadline passed without completion proof:</strong> You can re-open this order to find another worker or report an issue below.';
   }
 
-  if (order.status === 'OPEN' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
+  if (order.status === 'PAYOUT_QUEUED') {
+    payoutEl.classList.remove('hidden');
+    payoutEl.innerHTML = '<strong>Work Approved!</strong> Payment will be credited within 24&ndash;48 hours.';
+  } else if (order.status === 'PAID_OUT') {
+    payoutEl.classList.remove('hidden');
+    payoutEl.innerHTML = `<strong>Paid Out!</strong> Cashfree transfer initiated${order.cf_transfer_id ? ` (ID: <span class="font-mono">${escapeHtml(order.cf_transfer_id)}</span>)` : ''}.`;
+  }
+
+  el('ordActions').innerHTML = '';
+
+  if (['CREATED', 'OPEN'].includes(order.status) && meIsCustomer) {
+    const b = document.createElement('button');
+    b.id = 'btnPay';
+    b.className = 'btn-primary text-sm py-2.5 w-full';
+    b.textContent = `Pay ${money(totalAmt)} via Cashfree`;
+    b.onclick = handlePayClick;
+    el('ordActions').appendChild(b);
+  } else if (order.status === 'PAID_ESCROW' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
     const b = document.createElement('button');
     b.id = 'btnAccept';
-    b.className = 'btn-primary text-sm py-2 w-full';
-    b.textContent = 'Accept request';
+    b.className = 'btn-primary text-sm py-2.5 w-full';
+    b.textContent = `Accept request (Earn ${money(workerNet)})`;
     b.onclick = async () => {
       const r = await acceptOrder(orderId);
       if (r && r.ok) {
@@ -452,54 +437,32 @@ function render() {
       }
     };
     el('ordActions').appendChild(b);
-  } else if (order.status === 'ACCEPTED' && meIsCustomer) {
-    const b = document.createElement('button');
-    b.id = 'btnPay';
-    b.className = 'btn-primary text-sm py-2.5 w-full';
-    b.textContent = `Pay ${money(bookingFee)} Booking Fee`;
-    b.onclick = handlePayClick;
-    el('ordActions').appendChild(b);
   }
 
-  if (meIsCustomer && order.is_overdue) {
-    const rb = document.createElement('button');
-    rb.className = 'btn-primary text-sm py-2 w-full';
-    rb.textContent = 'Re-open for new worker (free)';
-    rb.onclick = async () => {
-      if (!confirm('Re-open this overdue order for a new worker? Your ₹10 booking fee stays paid.')) return;
-      const r = await reopenOverdueOrder(orderId);
+  if (meIsCustomer && ['ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(order.status)) {
+    const ab = document.createElement('button');
+    ab.id = 'btnApprove';
+    ab.className = 'btn-primary text-sm py-2.5 w-full';
+    ab.textContent = `Approve Work & Release ${money(workerNet)} Payout`;
+    ab.onclick = async () => {
+      if (!confirm(`Approve completed work and release ${money(workerNet)} payout to the worker?`)) return;
+      ab.disabled = true;
+      ab.textContent = 'Releasing payout...';
+      const r = await approveOrder(orderId);
+      ab.disabled = false;
       if (r && r.ok) {
         await loadOrder();
         render();
+        if (r.data && r.data.message) alert(r.data.message);
       } else {
-        alert((r && r.data && r.data.error) || 'Re-open failed');
+        ab.textContent = `Approve Work & Release ${money(workerNet)} Payout`;
+        alert((r && r.data && r.data.error) || 'Approval failed');
       }
     };
-    el('ordActions').appendChild(rb);
+    el('ordActions').appendChild(ab);
   }
 
-  if (
-    meIsCustomer &&
-    ['ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status) &&
-    Number(order.worker_switches || 0) < 1
-  ) {
-    const sb = document.createElement('button');
-    sb.className = 'btn-ghost text-sm py-2 w-full border-orange-300 text-orange-700 hover:bg-orange-50';
-    sb.textContent = 'Switch Worker (1 free switch)';
-    sb.onclick = async () => {
-      if (!confirm('Release current worker and re-open this request? You get 1 free switch and keep your ₹10 booking status.')) return;
-      const r = await switchWorker(orderId);
-      if (r && r.ok) {
-        await loadOrder();
-        render();
-      } else {
-        alert((r && r.data && r.data.error) || 'Switch worker failed');
-      }
-    };
-    el('ordActions').appendChild(sb);
-  }
-
-  if ((order.status === 'OPEN' || order.status === 'ACCEPTED') && meIsCustomer) {
+  if (['CREATED', 'OPEN'].includes(order.status) && meIsCustomer) {
     const cb = document.createElement('button');
     cb.className = 'btn-ghost text-sm py-2 w-full text-red-700 border-red-200 hover:bg-red-50';
     cb.textContent = 'Cancel request';
@@ -516,18 +479,54 @@ function render() {
     el('ordActions').appendChild(cb);
   }
 
-  const isBookingPaid = ['BOOKING_PAID', 'PAID_LOCKED'].includes(order.status);
-  const canDispute = (isBookingPaid || order.status === 'HANDOVER_READY') && (meIsCustomer || meIsWorker);
+  if (meIsCustomer && order.is_overdue) {
+    const rb = document.createElement('button');
+    rb.className = 'btn-ghost text-sm py-2 w-full border-orange-300 text-orange-700 hover:bg-orange-50';
+    rb.textContent = 'Re-open for new worker';
+    rb.onclick = async () => {
+      if (!confirm('Re-open this overdue order for a new worker?')) return;
+      const r = await reopenOverdueOrder(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Re-open failed');
+      }
+    };
+    el('ordActions').appendChild(rb);
+  }
+
+  if (meIsCustomer && order.status === 'ACCEPTED' && Number(order.worker_switches || 0) < 1) {
+    const sb = document.createElement('button');
+    sb.className = 'btn-ghost text-sm py-2 w-full border-orange-300 text-orange-700 hover:bg-orange-50';
+    sb.textContent = 'Switch Worker (1 free switch)';
+    sb.onclick = async () => {
+      if (!confirm('Release current worker and re-open this funded request? You get 1 free switch.')) return;
+      const r = await switchWorker(orderId);
+      if (r && r.ok) {
+        await loadOrder();
+        render();
+      } else {
+        alert((r && r.data && r.data.error) || 'Switch worker failed');
+      }
+    };
+    el('ordActions').appendChild(sb);
+  }
+
+  const canDispute =
+    ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status) &&
+    (meIsCustomer || meIsWorker);
   el('btnDispute').classList.toggle('hidden', !canDispute);
   el('btnDispute').onclick = openDisputeModal;
 
+  const isSubmitted = ['HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(order.status);
   const otpLocked = Number(order.otp_attempts || 0) >= 5;
-  el('ordConfirmCard').classList.toggle('hidden', !(meIsWorker && order.status === 'HANDOVER_READY' && !otpLocked));
+  el('ordConfirmCard').classList.toggle('hidden', !(meIsWorker && isSubmitted && !otpLocked));
   if (Number(order.otp_attempts || 0) > 0 && !otpLocked) {
     el('ordConfirmMsg').textContent = `${5 - Number(order.otp_attempts)} OTP attempts remaining.`;
   }
 
-  el('ordProofCard').classList.toggle('hidden', !(meIsWorker && isBookingPaid));
+  el('ordProofCard').classList.toggle('hidden', !(meIsWorker && order.status === 'ACCEPTED'));
 
   const reports = order.reports || [];
   el('ordReportsCard').classList.toggle('hidden', reports.length === 0);
@@ -545,7 +544,7 @@ function render() {
       if (rep.utr_image_key) {
         const img = document.createElement('img');
         img.className = 'rounded border border-gray-200 max-h-40 object-contain cursor-pointer bg-white';
-        img.alt = 'UTR screenshot';
+        img.alt = 'Evidence screenshot';
         box.appendChild(img);
         renderProtectedImage(img, rep.utr_image_key);
       }
@@ -553,13 +552,12 @@ function render() {
     }
   }
 
-  const chatActive = ['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'].includes(order.status);
+  const chatActive = ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status);
   el('ordChatLock').classList.toggle('hidden', chatActive);
   if (!chatActive) {
-    el('ordChatLock').textContent =
-      order.status === 'OPEN' || order.status === 'ACCEPTED'
-        ? 'Chat unlocks after booking fee'
-        : `Chat is read-only (${order.status.toLowerCase()})`;
+    el('ordChatLock').textContent = ['CREATED', 'OPEN'].includes(order.status)
+      ? 'Chat unlocks after escrow payment'
+      : `Chat is read-only (${order.status.toLowerCase()})`;
   }
   el('ordChatInput').disabled = !chatActive;
   el('ordChatSend').disabled = !chatActive;
@@ -571,16 +569,16 @@ function render() {
 
 async function handlePayClick() {
   const btn = el('btnPay');
-  const bookingFee = Number((order && (order.booking_fee_inr || order.platform_fee_inr)) || 10);
+  const totalAmt = Number((order && (order.total_amount || order.amount_inr)) || 0);
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Starting checkout...';
+    btn.textContent = 'Starting Cashfree checkout...';
   }
-  const r = await payOrder(orderId);
+  const r = await createPayment(orderId);
   if (!r || !r.ok) {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = `Pay ${money(bookingFee)} Booking Fee`;
+      btn.textContent = `Pay ${money(totalAmt)} via Cashfree`;
     }
     alert((r && r.data && r.data.error) || 'Payment failed');
     return;
@@ -592,24 +590,13 @@ async function handlePayClick() {
     return;
   }
 
-  // Cashfree Payment Gateway v3 Checkout (NEVER trusts client callback; verifies via backend GET /pg/orders)
   if (r.data && r.data.cashfree && r.data.payment_session_id) {
-    if (!window.Cashfree) {
-      await new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-        s.onload = resolve;
-        s.onerror = reject;
-        document.head.appendChild(s);
-      });
-    }
-    const cf = window.Cashfree({ mode: r.data.cashfree_env === 'sandbox' ? 'sandbox' : 'production' });
+    const cf = window.Cashfree({ mode: r.data.cashfree_env === 'production' ? 'production' : 'sandbox' });
     await cf.checkout({
       paymentSessionId: r.data.payment_session_id,
       redirectTarget: '_modal',
     });
 
-    // Ask backend to verify order status directly with Cashfree server-to-server
     for (let i = 0; i < 6; i++) {
       const vr = await verifyPayment(orderId);
       if (vr && vr.ok && vr.data && (vr.data.paid || vr.data.alreadyPaid)) {
@@ -623,7 +610,7 @@ async function handlePayClick() {
 
   if (btn) {
     btn.disabled = false;
-    btn.textContent = `Pay ${money(bookingFee)} Booking Fee`;
+    btn.textContent = `Pay ${money(totalAmt)} via Cashfree`;
   }
 }
 
@@ -638,7 +625,7 @@ function startChatPoll() {
   if (chatPollTimer) clearInterval(chatPollTimer);
   chatPollTimer = setInterval(async () => {
     if (!order) return;
-    if (order.status === 'COMPLETED' || order.status === 'CANCELLED') {
+    if (['COMPLETED_APPROVED', 'PAYOUT_QUEUED', 'PAID_OUT', 'COMPLETED', 'CANCELLED'].includes(order.status)) {
       clearInterval(chatPollTimer);
       return;
     }
@@ -732,7 +719,7 @@ function openDisputeModal() {
   disputeUtrKey = null;
   el('dispReason').value = '';
   el('dispMsg').textContent = '';
-  el('dispUtrLabel').textContent = 'Choose UTR screenshot (JPEG/PNG/WebP)';
+  el('dispUtrLabel').textContent = 'Choose screenshot (JPEG/PNG/WebP)';
   el('disputeOverlay').classList.remove('hidden');
   el('disputeModal').classList.remove('hidden');
 }
@@ -770,6 +757,7 @@ el('btnConfirmHandover').onclick = async () => {
   if (r && r.ok) {
     await loadOrder();
     render();
+    if (r.data && r.data.message) alert(r.data.message);
   } else {
     el('ordConfirmMsg').textContent = (r && r.data && r.data.error) || 'Invalid handover OTP';
     if (r && r.data && r.data.locked) {
@@ -790,7 +778,7 @@ el('btnMarkReady').onclick = async () => {
     await loadOrder();
     render();
   } else {
-    el('ordProofMsg').textContent = (r && r.data && r.data.error) || 'Failed to mark ready';
+    el('ordProofMsg').textContent = (r && r.data && r.data.error) || 'Failed to submit proof';
   }
 };
 

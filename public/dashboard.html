@@ -93,40 +93,40 @@
   <!-- WALLET TAB -->
   <section id="viewWallet" class="hidden space-y-5">
     <div>
-      <h1 class="text-xl font-bold text-gray-900">Wallet &amp; Direct UPI</h1>
-      <p class="text-xs text-gray-500">Flat ₹10 booking fee to lock orders &bull; 100% of worker pay goes directly to your UPI ID.</p>
+      <h1 class="text-xl font-bold text-gray-900">Wallet &amp; Payouts</h1>
+      <p class="text-xs text-gray-500">12% platform fee &bull; Automated payouts via Cashfree Payouts after customer approval.</p>
     </div>
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Pending Direct UPI</div>
+        <div class="text-xs text-gray-500 mb-1">Pending / Queued</div>
         <div id="walPending" class="text-xl font-bold text-orange-600">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Active worker orders</div>
+        <div class="text-[11px] text-gray-400 mt-1">In progress or queued</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Earned via UPI</div>
+        <div class="text-xs text-gray-500 mb-1">Paid Out</div>
         <div id="walEarned" class="text-xl font-bold text-green-700">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Completed worker orders</div>
+        <div class="text-[11px] text-gray-400 mt-1">Settled to your UPI / Bank</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Booking Fees Paid</div>
+        <div class="text-xs text-gray-500 mb-1">Queued (24&ndash;48h)</div>
         <div id="walFees" class="text-xl font-bold text-gray-900">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Flat ₹10 per locked order</div>
+        <div class="text-[11px] text-gray-400 mt-1">Awaiting settlement</div>
       </div>
       <div class="card surface">
-        <div class="text-xs text-gray-500 mb-1">Total Paid to Workers</div>
+        <div class="text-xs text-gray-500 mb-1">Total Paid</div>
         <div id="walSpent" class="text-xl font-bold text-gray-900">₹0</div>
-        <div class="text-[11px] text-gray-400 mt-1">Completed customer orders</div>
+        <div class="text-[11px] text-gray-400 mt-1">Customer orders funded</div>
       </div>
     </div>
 
     <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-orange-900">
       <div>
-        <strong>Direct Worker UPI Flow:</strong> Customer pays a flat <strong>₹10 booking fee</strong> via Cashfree to unlock chat &amp; 6-digit OTP. At handover, customer scans your UPI QR to pay you directly!
+        <strong>Automatic Marketplace Payouts:</strong> Customer pays upfront into Cashfree. When work is approved, RecordMate sends <strong>88%</strong> straight to your saved UPI ID or Bank Account!
         <span id="walUpiStatus" class="block mt-1 font-medium"></span>
       </div>
       <button type="button" onclick="switchNav('profile')" class="bg-white border border-orange-300 text-orange-700 font-semibold px-3 py-1.5 rounded-lg shrink-0 hover:bg-orange-100">
-        UPI settings
+        Payout settings
       </button>
     </div>
 
@@ -169,12 +169,28 @@
       </div>
 
       <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="profPayoutName">Account holder / UPI name</label>
+        <input id="profPayoutName" type="text" class="input" maxlength="80" placeholder="Name on your UPI / Bank account">
+      </div>
+
+      <div>
         <div class="flex items-center justify-between mb-1">
-          <label class="block text-xs font-medium text-gray-600" for="profUpi">Worker Payout UPI ID (private)</label>
+          <label class="block text-xs font-medium text-gray-600" for="profUpi">Payout UPI ID (no PAN/Aadhaar needed)</label>
           <span id="profUpiBadge" class="text-[11px] font-semibold"></span>
         </div>
         <input id="profUpi" type="text" class="input" maxlength="80" placeholder="yourname@oksbi">
-        <p class="text-[11px] text-gray-400 mt-1">Required before marking an order ready for handover. Used to generate your direct UPI QR for the customer.</p>
+        <p class="text-[11px] text-gray-400 mt-1">Easiest way to receive your 88% payout automatically via Cashfree Payouts.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1" for="profBankAcc">Bank account (optional)</label>
+          <input id="profBankAcc" type="text" class="input" maxlength="20" placeholder="9-18 digits">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1" for="profIfsc">IFSC code (optional)</label>
+          <input id="profIfsc" type="text" class="input uppercase" maxlength="11" placeholder="HDFC0000001">
+        </div>
       </div>
 
       <button id="profSave" type="submit" class="btn-primary w-full text-sm">Save settings</button>
@@ -329,7 +345,8 @@ function updateFairCalculator(autoFill = false) {
     el('crAmount').value = autoFill ? recP : minFloor;
   }
   const amt = Number(el('crAmount').value || 0);
-  el('crFeePreview').textContent = `Floor ₹${minFloor} (₹3/pg + ₹10/diagram) • +₹10 flat booking fee to lock order.`;
+  const fee = Math.round(amt * 0.12);
+  el('crFeePreview').textContent = `Floor ₹${minFloor} • Worker receives ${money(amt - fee)} (after 12% platform fee ${money(fee)}).`;
 }
 
 window.applyRate = (rate) => {
@@ -382,7 +399,10 @@ async function init() {
     const r = await updateProfile({
       display_name: el('profDisplayName').value.trim(),
       campus_name: el('profCampus').value.trim(),
-      payout_upi: el('profUpi').value.trim(),
+      payout_name: el('profPayoutName').value.trim(),
+      payout_upi_id: el('profUpi').value.trim(),
+      payout_bank_account: el('profBankAcc').value.trim(),
+      payout_ifsc: el('profIfsc').value.trim().toUpperCase(),
     });
     btn.disabled = false;
     btn.textContent = 'Save settings';
@@ -418,8 +438,7 @@ async function init() {
     btn.textContent = 'Create request';
     if (r && r.ok && r.data && r.data.order) {
       closeCreateModal();
-      switchNav('orders');
-      await Promise.all([loadHome(), loadOrders()]);
+      window.location.href = `order.html?id=${encodeURIComponent(r.data.order.id)}`;
     } else {
       el('crMsg').textContent = (r && r.data && r.data.error) || 'Failed to create request';
     }
@@ -442,14 +461,17 @@ function fillProfileForm() {
   el('profRoleBadge').textContent = currentUser.role === 'ADMIN' ? 'Administrator' : 'Student Member';
   el('profDisplayName').value = currentUser.display_name || '';
   el('profCampus').value = currentUser.campus_name || '';
-  el('profUpi').value = currentUser.payout_upi || '';
+  el('profPayoutName').value = currentUser.payout_name || '';
+  el('profUpi').value = currentUser.payout_upi_id || currentUser.payout_upi || '';
+  el('profBankAcc').value = currentUser.payout_bank_account || '';
+  el('profIfsc').value = currentUser.payout_ifsc || '';
   const upiBadge = el('profUpiBadge');
   if (upiBadge) {
-    if (currentUser.payout_upi) {
+    if (currentUser.payout_upi_id || currentUser.payout_upi || (currentUser.payout_bank_account && currentUser.payout_ifsc)) {
       upiBadge.textContent = 'Saved';
       upiBadge.className = 'text-[11px] font-semibold text-green-700';
     } else {
-      upiBadge.textContent = 'Add UPI ID to accept & earn';
+      upiBadge.textContent = 'Add UPI ID or Bank to receive payouts';
       upiBadge.className = 'text-[11px] font-semibold text-orange-600';
     }
   }
@@ -536,11 +558,11 @@ async function loadOrders() {
     const card = document.createElement('div');
     card.className = 'card surface';
     let actions = '';
-    if (o.status === 'OPEN' && !meIsCustomer) {
+    if (['CREATED', 'OPEN'].includes(o.status) && meIsCustomer) {
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay ${money(o.total_amount || o.amount_inr)}</a>`;
+    } else if (o.status === 'PAID_ESCROW' && !meIsCustomer) {
       actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
-    } else if (o.status === 'ACCEPTED' && meIsCustomer) {
-      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay ₹${Number(o.booking_fee_inr || 10)} booking fee</a>`;
-    } else if (['BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_READY'].includes(o.status)) {
+    } else if (['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(o.status)) {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Open order room</a>`;
     } else {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="border border-gray-300 rounded-lg py-2 text-sm text-gray-700 w-full text-center block hover:bg-gray-50">View order</a>`;
@@ -575,11 +597,13 @@ async function loadWallet() {
   const s = data.summary || {};
   el('walPending').textContent = money(s.pending_payout_inr);
   el('walEarned').textContent = money(s.total_earned_inr);
-  el('walFees').textContent = money(s.booking_fees_paid_inr);
+  el('walFees').textContent = money(s.queued_payout_inr);
   el('walSpent').textContent = money(s.total_spent_inr);
-  el('walUpiStatus').textContent = s.payout_upi
-    ? `Your saved UPI ID: ${s.payout_upi}`
-    : 'Tip: Save your UPI ID under Profile before marking an order ready for handover.';
+  el('walUpiStatus').textContent = s.payout_upi_id
+    ? `Saved payout UPI: ${s.payout_upi_id}`
+    : s.payout_bank_account
+    ? `Saved bank account ending ${s.payout_bank_account.slice(-4)}`
+    : 'Tip: Save your UPI ID (or bank account) under Profile to receive payouts.';
 
   const list = el('walTxList');
   list.innerHTML = '';
@@ -600,8 +624,8 @@ async function loadWallet() {
         <div class="text-xs text-gray-500">${escapeHtml(t.status.replace(/_/g, ' '))} &bull; ${relativeTime(t.updated_at)}</div>
       </div>
       <div class="text-right shrink-0">
-        <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : ''}${money(t.net_inr)}</div>
-        <div class="text-[11px] text-gray-400">${isIn ? 'Direct UPI to you' : `Booking fee ₹${t.booking_fee_inr} + UPI`}</div>
+        <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : '-'}${money(t.net_inr)}</div>
+        <div class="text-[11px] text-gray-400">${isIn ? `After ${money(t.platform_fee)} fee` : 'Escrow order payment'}</div>
       </div>
     `;
     list.appendChild(row);

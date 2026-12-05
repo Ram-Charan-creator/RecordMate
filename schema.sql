@@ -1,4 +1,4 @@
--- RecordMate MVP database schema (Cloudflare D1 / SQLite)
+-- RecordMate Marketplace Escrow Schema (Cloudflare D1 / SQLite)
 -- Applied via: wrangler d1 execute recordmate --file=schema.sql
 
 -- Users
@@ -9,7 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'USER', -- 'USER' | 'ADMIN'
   gateway_account_id TEXT,
   campus_name TEXT,
-  payout_upi TEXT,                   -- Validated UPI ID for direct customer-to-worker payment
+  payout_upi TEXT,
+  payout_name TEXT,
+  payout_upi_id TEXT,
+  payout_bank_account TEXT,
+  payout_ifsc TEXT,
   is_blocked INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER
@@ -31,21 +35,26 @@ CREATE TABLE IF NOT EXISTS orders (
   title TEXT NOT NULL,
   category TEXT NOT NULL,            -- 'FORMATTING' | 'DIAGRAMS' | 'TRANSCRIPTION' | 'NOTES'
   description TEXT NOT NULL,
-  page_count INTEGER NOT NULL DEFAULT 1,
+  page_count INTEGER NOT NULL DEFAULT 5,
   diagram_count INTEGER NOT NULL DEFAULT 0,
-  amount_inr INTEGER NOT NULL,       -- Worker payment (direct UPI at handover)
-  platform_fee_inr INTEGER NOT NULL, -- Flat booking fee from env.BOOKING_FEE_INR (default 10)
+  total_amount INTEGER NOT NULL DEFAULT 0,
+  platform_fee INTEGER NOT NULL DEFAULT 0,
+  worker_payout INTEGER NOT NULL DEFAULT 0,
+  amount_inr INTEGER NOT NULL,
+  platform_fee_inr INTEGER NOT NULL,
   handover_spot TEXT NOT NULL,       -- 'MAIN_GATE' | 'LIBRARY' | 'CANTEEN' | 'DEPT_LOBBY'
-  handover_otp_hash TEXT,            -- Generated on BOOKING_PAID
-  handover_otp_plain TEXT,           -- Returned ONLY to customer_id
-  otp_attempts INTEGER NOT NULL DEFAULT 0, -- Brute-force lock at 5 failed attempts
-  booking_paid INTEGER NOT NULL DEFAULT 0, -- Preserved across Switch Worker / Overdue reopen
-  worker_switches INTEGER NOT NULL DEFAULT 0, -- Max 1 free pre-handover switch
-  accepted_at INTEGER,               -- Used for 2-hour anti-lock expiry if unpaid
-  status TEXT NOT NULL DEFAULT 'OPEN',
+  handover_otp_hash TEXT,
+  handover_otp_plain TEXT,
+  otp_attempts INTEGER NOT NULL DEFAULT 0,
+  booking_paid INTEGER NOT NULL DEFAULT 0,
+  worker_switches INTEGER NOT NULL DEFAULT 0,
+  accepted_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'CREATED', -- CREATED | PAID_ESCROW | ACCEPTED | HANDOVER_SUBMITTED | COMPLETED_APPROVED | PAYOUT_QUEUED | PAID_OUT | DISPUTED | CANCELLED
+  cf_order_id TEXT,
+  cf_transfer_id TEXT,
   gateway_order_id TEXT,
-  gateway_payment_id TEXT UNIQUE,    -- Prevents duplicate webhook processing
-  proof_image_key TEXT,              -- R2 object key
+  gateway_payment_id TEXT UNIQUE,
+  proof_image_key TEXT,
   deadline_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -59,7 +68,7 @@ CREATE TABLE IF NOT EXISTS messages (
   order_id TEXT NOT NULL REFERENCES orders(id),
   sender_id TEXT NOT NULL REFERENCES users(id),
   body TEXT,
-  image_key TEXT,                    -- R2 object key (optional)
+  image_key TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_order_time ON messages(order_id, created_at ASC);
@@ -70,7 +79,7 @@ CREATE TABLE IF NOT EXISTS reports (
   order_id TEXT NOT NULL REFERENCES orders(id),
   reporter_id TEXT NOT NULL REFERENCES users(id),
   reason TEXT NOT NULL,
-  utr_image_key TEXT,                -- Optional R2 key for UTR / payment screenshot
+  utr_image_key TEXT,
   status TEXT NOT NULL DEFAULT 'OPEN', -- 'OPEN' | 'RESOLVED'
   admin_note TEXT,
   created_at INTEGER NOT NULL

@@ -169,9 +169,33 @@ export const CATEGORIES = ['FORMATTING', 'DIAGRAMS', 'TRANSCRIPTION', 'NOTES'];
 export const HANDOVER_SPOTS = ['MAIN_GATE', 'LIBRARY', 'CANTEEN', 'DEPT_LOBBY'];
 export const ROLES = ['USER', 'ADMIN'];
 export const UPI_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+export const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+export const BANK_ACC_REGEX = /^\d{9,18}$/;
 
 export function isValidUpiId(upi) {
   return typeof upi === 'string' && UPI_REGEX.test(upi.trim());
+}
+
+export function isValidIfsc(ifsc) {
+  return typeof ifsc === 'string' && IFSC_REGEX.test(ifsc.trim().toUpperCase());
+}
+
+export function isValidBankAccount(acc) {
+  return typeof acc === 'string' && BANK_ACC_REGEX.test(acc.trim());
+}
+
+export function getCommissionPercent(env) {
+  const n = Number(env && env.PLATFORM_COMMISSION_PERCENT !== undefined ? env.PLATFORM_COMMISSION_PERCENT : 12);
+  if (!Number.isFinite(n) || n < 0 || n > 50) return 12;
+  return n;
+}
+
+export function computeSplitAmounts(totalAmount, env) {
+  const total = Math.round(Number(totalAmount || 0));
+  const pct = getCommissionPercent(env);
+  const platformFee = Math.round(total * (pct / 100));
+  const workerPayout = Math.max(0, total - platformFee);
+  return { totalAmount: total, platformFee, workerPayout };
 }
 
 export function getBookingFeeInr(env) {
