@@ -868,11 +868,11 @@ async function loadOrders() {
     const card = document.createElement('div');
     card.className = 'card surface';
     let actions = '';
-    if (['CREATED', 'OPEN'].includes(o.status) && meIsCustomer) {
-      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Pay ${money(o.total_amount || o.amount_inr)}</a>`;
-    } else if (o.status === 'PAID_ESCROW' && !meIsCustomer) {
-      actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept</button>`;
-    } else if (['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(o.status)) {
+    if (o.status === 'ACCEPTED' && meIsCustomer) {
+      actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Accepted! Pay ${money(o.total_amount || o.amount_inr)} via Cashfree</a>`;
+    } else if (o.status === 'OPEN' && !meIsCustomer) {
+      actions = `<button onclick="appAccept('${escapeHtml(o.id)}')" class="btn-primary text-sm py-2 w-full">Accept request</button>`;
+    } else if (['OPEN', 'ACCEPTED', 'PAID_ESCROW', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(o.status)) {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="btn-primary text-sm py-2 w-full text-center block">Open order room</a>`;
     } else {
       actions = `<a href="order.html?id=${encodeURIComponent(o.id)}" class="border border-gray-300 rounded-lg py-2 text-sm text-gray-700 w-full text-center block hover:bg-gray-50">View order</a>`;

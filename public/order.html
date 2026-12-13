@@ -382,8 +382,8 @@ async function loadOrder() {
 
 function statusIndex(s) {
   if (s === 'OPEN' || s === 'CREATED') return 0;
-  if (s === 'PAID_ESCROW' || s === 'BOOKING_PAID' || s === 'PAID_LOCKED') return 1;
-  if (s === 'ACCEPTED') return 2;
+  if (s === 'ACCEPTED') return 1;
+  if (s === 'PAID_ESCROW' || s === 'BOOKING_PAID' || s === 'PAID_LOCKED') return 2;
   if (s === 'HANDOVER_SUBMITTED' || s === 'HANDOVER_READY') return 3;
   if (['COMPLETED_APPROVED', 'PAYOUT_QUEUED', 'PAID_OUT', 'COMPLETED'].includes(s)) return 4;
   return -1;
@@ -412,7 +412,7 @@ function render() {
   el('ordCustomer').textContent = order.customer_name || (meIsCustomer ? 'You' : '--');
   el('ordWorker').textContent = order.worker_name || (meIsWorker ? 'You' : 'Not assigned yet');
 
-  const steps = ['CREATED', 'PAID ESCROW', 'ACCEPTED', 'SUBMITTED', 'PAID OUT'];
+  const steps = ['OPEN', 'ACCEPTED', 'PAID', 'SUBMITTED', 'PAID OUT'];
   const idx = statusIndex(order.status);
   el('ordStepper').innerHTML = steps
     .map((s, i) => {
@@ -451,12 +451,20 @@ function render() {
   payoutEl.classList.add('hidden');
   payoutEl.innerHTML = '';
 
-  if (order.status === 'PAID_ESCROW') {
+  if (order.status === 'OPEN' && meIsCustomer) {
     noticeEl.classList.remove('hidden');
-    noticeEl.innerHTML = '<strong>Escrow funded:</strong> Payment received in Cashfree. Waiting for a worker to accept this request.';
+    noticeEl.innerHTML = '<strong>Request live:</strong> Visible to verified same-gender helpers. You pay via Cashfree only after a helper accepts.';
+  } else if (order.status === 'ACCEPTED') {
+    noticeEl.classList.remove('hidden');
+    noticeEl.innerHTML = meIsCustomer
+      ? '<strong>Helper accepted!</strong> Click <strong>Pay via Cashfree</strong> below to confirm the deal and unlock private chat &amp; 6-digit OTP.'
+      : '<strong>You accepted this request!</strong> Waiting for the customer to complete Cashfree payment before starting work.';
+  } else if (order.status === 'PAID_ESCROW') {
+    noticeEl.classList.remove('hidden');
+    noticeEl.innerHTML = '<strong>Payment confirmed:</strong> Deal locked in Cashfree. Private chat &amp; 6-digit handover OTP are active.';
   } else if (order.is_overdue && meIsCustomer) {
     noticeEl.classList.remove('hidden');
-    noticeEl.innerHTML = '<strong>Deadline passed without completion proof:</strong> You can re-open this order to find another worker or report an issue below.';
+    noticeEl.innerHTML = '<strong>Deadline passed without completion proof:</strong> You can re-open this order to find another helper or report an issue below.';
   }
 
   if (order.status === 'PAYOUT_QUEUED') {
@@ -469,14 +477,14 @@ function render() {
 
   el('ordActions').innerHTML = '';
 
-  if (['CREATED', 'OPEN'].includes(order.status) && meIsCustomer) {
+  if (order.status === 'ACCEPTED' && meIsCustomer) {
     const b = document.createElement('button');
     b.id = 'btnPay';
     b.className = 'btn-primary text-sm py-2.5 w-full';
-    b.textContent = `Pay ${money(totalAmt)} via Cashfree`;
+    b.textContent = `Pay ${money(totalAmt)} via Cashfree (Confirm Deal)`;
     b.onclick = handlePayClick;
     el('ordActions').appendChild(b);
-  } else if (order.status === 'PAID_ESCROW' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
+  } else if (order.status === 'OPEN' && !meIsCustomer && !meIsWorker && currentUser.role !== 'ADMIN') {
     const b = document.createElement('button');
     b.id = 'btnAccept';
     b.className = 'btn-primary text-sm py-2.5 w-full';
@@ -493,7 +501,7 @@ function render() {
     el('ordActions').appendChild(b);
   }
 
-  if (meIsCustomer && ['ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(order.status)) {
+  if (meIsCustomer && ['PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'].includes(order.status)) {
     const ab = document.createElement('button');
     ab.id = 'btnApprove';
     ab.className = 'btn-primary text-sm py-2.5 w-full';
@@ -516,7 +524,7 @@ function render() {
     el('ordActions').appendChild(ab);
   }
 
-  if (['CREATED', 'OPEN'].includes(order.status) && meIsCustomer) {
+  if ((['CREATED', 'OPEN', 'ACCEPTED'].includes(order.status) && Number(order.booking_paid || 0) === 0) && meIsCustomer) {
     const cb = document.createElement('button');
     cb.className = 'btn-ghost text-sm py-2 w-full text-red-700 border-red-200 hover:bg-red-50';
     cb.textContent = 'Cancel request';
@@ -550,12 +558,12 @@ function render() {
     el('ordActions').appendChild(rb);
   }
 
-  if (meIsCustomer && order.status === 'ACCEPTED' && Number(order.worker_switches || 0) < 1) {
+  if (meIsCustomer && ['ACCEPTED', 'PAID_ESCROW'].includes(order.status) && Number(order.worker_switches || 0) < 1) {
     const sb = document.createElement('button');
     sb.className = 'btn-ghost text-sm py-2 w-full border-orange-300 text-orange-700 hover:bg-orange-50';
     sb.textContent = 'Switch Worker (1 free switch)';
     sb.onclick = async () => {
-      if (!confirm('Release current worker and re-open this funded request? You get 1 free switch.')) return;
+      if (!confirm('Release current worker and re-open this request? You get 1 free switch.')) return;
       const r = await switchWorker(orderId);
       if (r && r.ok) {
         await loadOrder();
@@ -568,7 +576,7 @@ function render() {
   }
 
   const canDispute =
-    ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status) &&
+    ['PAID_ESCROW', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status) &&
     (meIsCustomer || meIsWorker);
   el('btnDispute').classList.toggle('hidden', !canDispute);
   el('btnDispute').onclick = openDisputeModal;
@@ -580,7 +588,7 @@ function render() {
     el('ordConfirmMsg').textContent = `${5 - Number(order.otp_attempts)} OTP attempts remaining.`;
   }
 
-  el('ordProofCard').classList.toggle('hidden', !(meIsWorker && order.status === 'ACCEPTED'));
+  el('ordProofCard').classList.toggle('hidden', !(meIsWorker && ['PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status)));
 
   const reports = order.reports || [];
   el('ordReportsCard').classList.toggle('hidden', reports.length === 0);
@@ -606,11 +614,11 @@ function render() {
     }
   }
 
-  const chatActive = ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status);
+  const chatActive = ['PAID_ESCROW', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status);
   el('ordChatLock').classList.toggle('hidden', chatActive);
   if (!chatActive) {
-    el('ordChatLock').textContent = ['CREATED', 'OPEN'].includes(order.status)
-      ? 'Chat unlocks after escrow payment'
+    el('ordChatLock').textContent = ['CREATED', 'OPEN', 'ACCEPTED'].includes(order.status)
+      ? 'Chat unlocks after helper accepts & payment'
       : `Chat is read-only (${order.status.toLowerCase()})`;
   }
   el('ordChatInput').disabled = !chatActive;

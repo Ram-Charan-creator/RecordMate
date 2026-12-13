@@ -59,8 +59,8 @@ function shortOrderId() {
 }
 
 const PAID_STATES = ['PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED'];
-const APPROVABLE_STATES = ['ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'];
-const ACTIVE_CHAT_STATES = ['PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'];
+const APPROVABLE_STATES = ['PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY'];
+const ACTIVE_CHAT_STATES = ['PAID_ESCROW', 'HANDOVER_SUBMITTED', 'HANDOVER_READY', 'BOOKING_PAID', 'PAID_LOCKED'];
 const COMPLETED_STATES = ['COMPLETED_APPROVED', 'PAYOUT_QUEUED', 'PAID_OUT', 'COMPLETED'];
 
 function resolveAllowedOrigins(env) {
@@ -805,7 +805,7 @@ async function handleListOrders(request, env, url, user) {
       .all();
   } else if (user.role === 'ADMIN') {
     orders = await env.DB.prepare(
-      "SELECT o.*, c.anon_tag AS customer_anon_tag FROM orders o LEFT JOIN users c ON o.customer_id = c.id WHERE o.status IN ('PAID_ESCROW', 'OPEN') ORDER BY o.created_at DESC LIMIT 100"
+      "SELECT o.*, c.anon_tag AS customer_anon_tag FROM orders o LEFT JOIN users c ON o.customer_id = c.id WHERE o.status = 'OPEN' ORDER BY o.created_at DESC LIMIT 100"
     ).all();
   } else {
     if (user.verification_status !== 'VERIFIED' || !['M', 'F'].includes(user.verified_gender)) {
@@ -813,7 +813,7 @@ async function handleListOrders(request, env, url, user) {
     }
     orders = await env.DB.prepare(
       "SELECT o.*, c.anon_tag AS customer_anon_tag FROM orders o JOIN users c ON o.customer_id = c.id " +
-        "WHERE o.status IN ('PAID_ESCROW', 'OPEN') AND o.customer_id != ? AND c.verification_status = 'VERIFIED' AND c.verified_gender = ? " +
+        "WHERE o.status = 'OPEN' AND o.customer_id != ? AND c.verification_status = 'VERIFIED' AND c.verified_gender = ? " +
         'ORDER BY o.created_at DESC LIMIT 100'
     )
       .bind(user.id, user.verified_gender)
@@ -830,7 +830,7 @@ async function handleListOrders(request, env, url, user) {
   return json({ orders: safeOrders });
 }
 
-async function handleCreateOrder(request, env, url, user) {
+async function handleCreateOrder(request, env, url, user, ctx) {
   const rl = orderRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
   if (user.verification_status !== 'VERIFIED' || !['M', 'F'].includes(user.verified_gender)) {
@@ -894,7 +894,7 @@ async function handleCreateOrder(request, env, url, user) {
       totalAmount,
       platformFee,
       handoverSpot,
-      'CREATED',
+      'OPEN',
       created,
       ip,
       deadline,
@@ -905,6 +905,9 @@ async function handleCreateOrder(request, env, url, user) {
 
   await recordConsent(env, user.id, 'ORDER_CREATE', id, request);
   const order = await getOrder(env, id);
+  if (ctx && ctx.waitUntil) {
+    ctx.waitUntil(notifyMatchingWorkersNewOrder(env, order, user));
+  }
   return json({ order: sanitizeOrder(order, user) }, 201);
 }
 
@@ -916,7 +919,7 @@ async function handleGetOrder(request, env, url, user, id) {
   const customer = await getUserById(env, order.customer_id);
   const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
   const safe = sanitizeOrder(order, user);
-  const isOverdue = Boolean(order.status === 'ACCEPTED' && now() > Number(order.deadline_at));
+  const isOverdue = Boolean(PAID_STATES.includes(order.status) && now() > Number(order.deadline_at));
 
   const reportsRes = await env.DB.prepare(
     'SELECT r.id, r.reason, r.utr_image_key, r.status, r.admin_note, r.created_at, u.anon_tag AS reporter_anon_tag, u.id AS reporter_uid ' +
@@ -952,11 +955,27 @@ async function transitionOrderToPaidEscrow(env, orderId, cfOrderId, paymentId) {
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
   const res = await env.DB.prepare(
-    "UPDATE orders SET status = 'PAID_ESCROW', booking_paid = 1, cf_order_id = COALESCE(cf_order_id, ?), gateway_order_id = COALESCE(gateway_order_id, ?), gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, otp_attempts = 0, updated_at = ? WHERE id = ? AND status IN ('CREATED', 'OPEN')"
+    "UPDATE orders SET status = 'PAID_ESCROW', booking_paid = 1, cf_order_id = COALESCE(cf_order_id, ?), gateway_order_id = COALESCE(gateway_order_id, ?), gateway_payment_id = ?, handover_otp_hash = ?, handover_otp_plain = ?, otp_attempts = 0, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
   )
     .bind(cfOrderId || null, cfOrderId || null, paymentId, otpHash, otp, now(), orderId)
     .run();
   return res && res.meta ? res.meta.changes === 1 : false;
+}
+
+async function notifyDealConfirmedParticipants(env, order, customer) {
+  await notifyOrderPaid(env, order, customer);
+  if (order && order.worker_id) {
+    const worker = await getUserById(env, order.worker_id);
+    if (worker) {
+      await notifyUsers(env, [worker], {
+        title: 'Deal Confirmed — Payment Received!',
+        body: `Customer paid for "${order.title}". Private chat is unlocked — start work and upload proof when done!`,
+        url: `/order.html?id=${encodeURIComponent(order.id)}`,
+        kind: 'PAYMENT',
+        orderId: order.id,
+      });
+    }
+  }
 }
 
 // POST /api/orders/:id/create-payment (and /pay alias)
@@ -964,8 +983,8 @@ async function handleCreatePayment(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can pay', 403);
-  if (!['CREATED', 'OPEN'].includes(order.status)) {
-    return err('Order is already paid or cannot be paid in current state', 409);
+  if (order.status !== 'ACCEPTED') {
+    return err('Wait for a verified helper to accept your request before paying via Cashfree', 409);
   }
 
   const totalAmount = Number(order.total_amount || order.amount_inr);
@@ -976,11 +995,7 @@ async function handleCreatePayment(request, env, url, user, id, ctx) {
     const locked = await transitionOrderToPaidEscrow(env, id, null, paymentId);
     if (!locked) return err('Order payment already processed', 409);
     const updated = await getOrder(env, id);
-    const bg = Promise.all([
-      notifyOrderPaid(env, updated, user),
-      notifyMatchingWorkersNewOrder(env, updated, user),
-    ]);
-    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notifyDealConfirmedParticipants(env, updated, user));
     return json({
       order: sanitizeOrder(updated, user),
       offline: true,
@@ -1006,7 +1021,7 @@ async function handleCreatePayment(request, env, url, user, id, ctx) {
     });
 
     await env.DB.prepare(
-      'UPDATE orders SET cf_order_id = ?, gateway_order_id = ?, updated_at = ? WHERE id = ? AND status IN (\'CREATED\', \'OPEN\')'
+      "UPDATE orders SET cf_order_id = ?, gateway_order_id = ?, updated_at = ? WHERE id = ? AND status = 'ACCEPTED'"
     )
       .bind(cfOrderId, cfOrderId, now(), id)
       .run();
@@ -1029,8 +1044,11 @@ async function handleVerifyPayment(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
-  if (order.status !== 'CREATED' && order.status !== 'OPEN') {
+  if (PAID_STATES.includes(order.status) || APPROVABLE_STATES.includes(order.status) || COMPLETED_STATES.includes(order.status)) {
     return json({ paid: true, alreadyPaid: true, order: sanitizeOrder(order, user) });
+  }
+  if (order.status !== 'ACCEPTED') {
+    return err('Order must be accepted by a helper before payment verification', 409);
   }
   const cfOrderId = order.cf_order_id || order.gateway_order_id;
   if (!cfOrderId) {
@@ -1068,11 +1086,7 @@ async function handleVerifyPayment(request, env, url, user, id, ctx) {
   const updated = await getOrder(env, id);
   if (newlyPaid && updated) {
     const customer = await getUserById(env, updated.customer_id);
-    const bg = Promise.all([
-      notifyOrderPaid(env, updated, customer),
-      notifyMatchingWorkersNewOrder(env, updated, customer),
-    ]);
-    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notifyDealConfirmedParticipants(env, updated, customer));
   }
   return json({ paid: true, order: sanitizeOrder(updated, user) });
 }
@@ -1119,7 +1133,7 @@ async function handleCashfreePgWebhook(request, env, ctx) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE cf_order_id = ? OR gateway_order_id = ?')
     .bind(cfOrderId, cfOrderId)
     .first();
-  if (!order || !['CREATED', 'OPEN'].includes(order.status)) return json({ ok: true });
+  if (!order || order.status !== 'ACCEPTED') return json({ ok: true });
 
   const expectedAmount = Number(order.total_amount || order.amount_inr);
   if (orderAmount !== expectedAmount) {
@@ -1131,11 +1145,7 @@ async function handleCashfreePgWebhook(request, env, ctx) {
   if (locked) {
     const updated = await getOrder(env, order.id);
     const customer = await getUserById(env, order.customer_id);
-    const bg = Promise.all([
-      notifyOrderPaid(env, updated, customer),
-      notifyMatchingWorkersNewOrder(env, updated, customer),
-    ]);
-    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notifyDealConfirmedParticipants(env, updated, customer));
   }
   return json({ ok: true });
 }
@@ -1145,7 +1155,7 @@ async function handleCashfreePgWebhook(request, env, ctx) {
 async function handleAcceptOrder(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
-  if (!['PAID_ESCROW', 'OPEN'].includes(order.status)) {
+  if (order.status !== 'OPEN') {
     return err('Order is not available to accept', 409);
   }
   if (order.customer_id === user.id) return err('You cannot accept your own request', 403);
@@ -1164,10 +1174,11 @@ async function handleAcceptOrder(request, env, url, user, id, ctx) {
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
 
   const ts = now();
+  const nextStatus = Number(order.booking_paid || 0) === 1 ? 'PAID_ESCROW' : 'ACCEPTED';
   const res = await env.DB.prepare(
-    "UPDATE orders SET worker_id = ?, accepted_at = ?, status = 'ACCEPTED', updated_at = ? WHERE id = ? AND status IN ('PAID_ESCROW', 'OPEN') AND customer_id != ?"
+    "UPDATE orders SET worker_id = ?, accepted_at = ?, status = ?, updated_at = ? WHERE id = ? AND status = 'OPEN' AND customer_id != ?"
   )
-    .bind(user.id, ts, ts, id, user.id)
+    .bind(user.id, ts, nextStatus, ts, id, user.id)
     .run();
 
   const changes = res && res.meta ? res.meta.changes : 0;
@@ -1183,8 +1194,8 @@ async function handleHandoverReady(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.worker_id !== user.id) return err('Only the assigned worker can do this', 403);
-  if (!['ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED'].includes(order.status)) {
-    return err('Order must be ACCEPTED before submitting completion proof', 409);
+  if (!PAID_STATES.includes(order.status)) {
+    return err('Customer must complete Cashfree payment before submitting completion proof', 409);
   }
 
   const worker = await getUserById(env, user.id);
@@ -1201,7 +1212,7 @@ async function handleHandoverReady(request, env, url, user, id, ctx) {
   if (!obj) return err('Proof image not found in storage', 400);
 
   const res = await env.DB.prepare(
-    "UPDATE orders SET proof_image_key = ?, status = 'HANDOVER_SUBMITTED', updated_at = ? WHERE id = ? AND status IN ('ACCEPTED', 'BOOKING_PAID', 'PAID_LOCKED')"
+    "UPDATE orders SET proof_image_key = ?, status = 'HANDOVER_SUBMITTED', updated_at = ? WHERE id = ? AND status IN ('PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED')"
   )
     .bind(imageKey, now(), id)
     .run();
@@ -1284,7 +1295,7 @@ async function handleApproveOrder(request, env, url, user, id) {
     return err('Order is already approved or paid out', 409);
   }
   if (!APPROVABLE_STATES.includes(order.status)) {
-    return err('Order must be ACCEPTED or HANDOVER_SUBMITTED before approval', 409);
+    return err('Order must be paid and work submitted before approval', 409);
   }
 
   const worker = order.worker_id ? await getUserById(env, order.worker_id) : null;
@@ -1297,7 +1308,7 @@ async function handleApproveOrder(request, env, url, user, id) {
   // Atomic transition to COMPLETED_APPROVED BEFORE external API call (prevents race/double payout)
   const lockRes = await env.DB.prepare(
     "UPDATE orders SET status = 'COMPLETED_APPROVED', platform_fee = ?, platform_fee_inr = ?, worker_payout = ?, updated_at = ? " +
-      "WHERE id = ? AND status IN ('ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY')"
+      "WHERE id = ? AND status IN ('PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY')"
   )
     .bind(platformFee, platformFee, workerPayout, now(), id)
     .run();
@@ -1413,21 +1424,21 @@ async function handleConfirmHandover(request, env, url, user, id) {
   });
 }
 
-// POST /api/orders/:id/switch-worker (1 free switch while ACCEPTED before HANDOVER_SUBMITTED)
+// POST /api/orders/:id/switch-worker (1 free switch while ACCEPTED or PAID_ESCROW before HANDOVER_SUBMITTED)
 async function handleSwitchWorker(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can switch worker', 403);
-  if (order.status !== 'ACCEPTED') {
-    return err('Worker can only be switched while order is ACCEPTED and before handover proof', 409);
+  if (!['ACCEPTED', 'PAID_ESCROW'].includes(order.status)) {
+    return err('Worker can only be switched before completion proof is submitted', 409);
   }
   if (Number(order.worker_switches || 0) >= 1) {
     return err('You have already used your 1 free worker switch on this order', 409);
   }
 
   const res = await env.DB.prepare(
-    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'PAID_ESCROW', worker_switches = worker_switches + 1, updated_at = ? " +
-      "WHERE id = ? AND customer_id = ? AND worker_switches = 0 AND status = 'ACCEPTED'"
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'OPEN', worker_switches = worker_switches + 1, updated_at = ? " +
+      "WHERE id = ? AND customer_id = ? AND worker_switches = 0 AND status IN ('ACCEPTED', 'PAID_ESCROW')"
   )
     .bind(now(), id, user.id)
     .run();
@@ -1438,21 +1449,21 @@ async function handleSwitchWorker(request, env, url, user, id) {
   return json({ order: sanitizeOrder(updated, user) });
 }
 
-// POST /api/orders/:id/reopen-overdue (ACCEPTED past deadline_at without proof/approval)
+// POST /api/orders/:id/reopen-overdue (PAID_ESCROW past deadline_at without proof/approval)
 async function handleReopenOverdue(request, env, url, user, id) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can reopen an overdue order', 403);
-  if (order.status !== 'ACCEPTED') {
-    return err('Only ACCEPTED orders past deadline can be reopened', 409);
+  if (!PAID_STATES.includes(order.status)) {
+    return err('Only funded orders past deadline can be reopened', 409);
   }
   if (now() <= Number(order.deadline_at)) {
     return err('Deadline has not passed yet', 409);
   }
 
   const res = await env.DB.prepare(
-    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'PAID_ESCROW', updated_at = ? " +
-      "WHERE id = ? AND customer_id = ? AND status = 'ACCEPTED'"
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'OPEN', updated_at = ? " +
+      "WHERE id = ? AND customer_id = ? AND status IN ('PAID_ESCROW', 'BOOKING_PAID', 'PAID_LOCKED')"
   )
     .bind(now(), id, user.id)
     .run();
@@ -1472,12 +1483,13 @@ async function handleCancelOrder(request, env, url, user, id) {
     return err('Order cannot be cancelled', 409);
   }
 
-  if (['CREATED', 'OPEN'].includes(order.status)) {
+  const isUnpaid = Number(order.booking_paid || 0) === 0 && ['CREATED', 'OPEN', 'ACCEPTED'].includes(order.status);
+  if (isUnpaid) {
     if (!isCustomer(user, order) && user.role !== 'ADMIN') {
       return err('Only the customer can cancel before payment', 403);
     }
     await env.DB.prepare(
-      "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('CREATED', 'OPEN')"
+      "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('CREATED', 'OPEN', 'ACCEPTED') AND booking_paid = 0"
     )
       .bind(now(), id)
       .run();
@@ -2099,7 +2111,7 @@ async function handleApi(request, env, url, user, ctx) {
   if (resource === 'orders') {
     if (seg.length === 1) {
       if (method === 'GET') return handleListOrders(request, env, url, user);
-      if (method === 'POST') return handleCreateOrder(request, env, url, user);
+      if (method === 'POST') return handleCreateOrder(request, env, url, user, ctx);
       return err('Method not allowed', 405);
     }
     if (seg.length === 2 && method === 'GET') {

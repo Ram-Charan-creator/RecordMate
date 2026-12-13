@@ -153,13 +153,17 @@ export async function notifyMatchingWorkersNewOrder(env, order, customer) {
   });
 }
 
-// (b) Order ACCEPTED -> notify customer
+// (b) Order ACCEPTED -> notify customer to pay via Cashfree to confirm deal
 export async function notifyOrderAccepted(env, order) {
   const customer = await env.DB.prepare('SELECT id, email FROM users WHERE id = ?').bind(order.customer_id).first();
   if (!customer) return;
+  const amt = Number(order.total_amount || order.amount_inr || 0);
+  const alreadyPaid = Number(order.booking_paid || 0) === 1;
   await notifyUsers(env, [customer], {
-    title: 'Request Accepted!',
-    body: `A verified helper accepted "${order.title}". Open Order Room to chat.`,
+    title: 'Helper Accepted Your Request!',
+    body: alreadyPaid
+      ? `A verified helper accepted "${order.title}". Chat is active in Order Room.`
+      : `A verified helper accepted "${order.title}". Pay ₹${amt} via Cashfree to confirm the deal & unlock chat.`,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
     kind: 'ORDER_ACCEPTED',
     orderId: order.id,
@@ -208,12 +212,19 @@ export async function notifyHandoverReady(env, order) {
   });
 }
 
-// (e) Cron job: 12h & 2h deadline reminders
+// (e) Cron job: 12h & 2h deadline reminders + auto-reopen unpaid ACCEPTED > 2h
 export async function runDeadlineReminders(env) {
-  if (!env || !env.DB) return { checked: 0, sent12h: 0, sent2h: 0 };
+  if (!env || !env.DB) return { checked: 0, sent12h: 0, sent2h: 0, reopenedUnpaid: 0 };
   const ts = Date.now();
-  const twelveHoursMs = 12 * 60 * 60 * 1000;
   const twoHoursMs = 2 * 60 * 60 * 1000;
+  const reopenRes = await env.DB.prepare(
+    "UPDATE orders SET worker_id = NULL, accepted_at = NULL, status = 'OPEN', updated_at = ? " +
+      "WHERE status = 'ACCEPTED' AND booking_paid = 0 AND accepted_at IS NOT NULL AND accepted_at < ?"
+  )
+    .bind(ts, ts - twoHoursMs)
+    .run();
+  const reopenedUnpaid = reopenRes && reopenRes.meta ? Number(reopenRes.meta.changes || 0) : 0;
+  const twelveHoursMs = 12 * 60 * 60 * 1000;
 
   const res = await env.DB.prepare(
     "SELECT * FROM orders WHERE status IN ('PAID_ESCROW', 'ACCEPTED', 'HANDOVER_SUBMITTED', 'HANDOVER_READY') " +
