@@ -1868,17 +1868,54 @@ async function handlePushUnsubscribe(request, env, url, user) {
   return json({ ok: true });
 }
 
+// GET /api/admin/users (Admin-only user directory showing verified Male/Female gender & status)
+async function handleAdminUsers(request, env) {
+  const res = await env.DB.prepare(
+    'SELECT id, anon_tag, email, role, verified_gender, verification_status, phone_verified, is_blocked, created_at ' +
+      'FROM users ORDER BY created_at DESC LIMIT 200'
+  ).all();
+  const users = (res.results || []).map((u) => ({
+    id: u.id,
+    anon_tag: u.anon_tag || 'User #100',
+    email: u.email,
+    role: u.role,
+    verified_gender: u.verified_gender || null,
+    verification_status: u.verification_status || 'UNVERIFIED',
+    phone_verified: Boolean(u.phone_verified),
+    is_blocked: Boolean(u.is_blocked),
+    created_at: u.created_at,
+  }));
+  return json({ users });
+}
+
+// POST /api/admin/users/:id/gender (Admin-only set/fix Male 'M' or Female 'F')
+async function handleAdminSetGender(request, env, url, adminUser, targetUserId) {
+  const target = await getUserById(env, targetUserId);
+  if (!target) return err('User not found', 404);
+  const body = await readJson(request);
+  const gender = String((body && body.gender) || '').toUpperCase();
+  if (gender !== 'M' && gender !== 'F') {
+    return err("Gender must be 'M' or 'F'", 400);
+  }
+  await env.DB.prepare(
+    "UPDATE users SET verified_gender = ?, verification_status = 'VERIFIED', updated_at = ? WHERE id = ?"
+  )
+    .bind(gender, now(), target.id)
+    .run();
+  return json({ ok: true, verified_gender: gender, verification_status: 'VERIFIED' });
+}
+
 // GET /api/admin/disputes (also returns PAYOUT_QUEUED orders so Admin can retry payouts!)
 async function handleAdminDisputes(request, env) {
   const orders = await env.DB.prepare(
-    "SELECT o.*, c.anon_tag AS customer_name, w.anon_tag AS worker_name " +
+    "SELECT o.*, c.anon_tag AS customer_name, c.verified_gender AS customer_gender, w.anon_tag AS worker_name, w.verified_gender AS worker_gender " +
       "FROM orders o " +
       "LEFT JOIN users c ON o.customer_id = c.id " +
       "LEFT JOIN users w ON o.worker_id = w.id " +
       "WHERE o.status = 'DISPUTED' ORDER BY o.updated_at DESC LIMIT 100"
   ).all();
   const queued = await env.DB.prepare(
-    "SELECT o.*, c.anon_tag AS customer_name, w.anon_tag AS worker_name " +
+    "SELECT o.*, c.anon_tag AS customer_name, c.verified_gender AS customer_gender, w.anon_tag AS worker_name, w.verified_gender AS worker_gender " +
       "FROM orders o " +
       "LEFT JOIN users c ON o.customer_id = c.id " +
       "LEFT JOIN users w ON o.worker_id = w.id " +
@@ -2097,6 +2134,12 @@ async function handleApi(request, env, url, user, ctx) {
     }
     if (seg.length === 2 && seg[1] === 'disputes' && method === 'GET') {
       return requireRole('ADMIN')(handleAdminDisputes)(request, env, url, user);
+    }
+    if (seg.length === 2 && seg[1] === 'users' && method === 'GET') {
+      return requireRole('ADMIN')(handleAdminUsers)(request, env, url, user);
+    }
+    if (seg.length === 4 && seg[1] === 'users' && seg[3] === 'gender' && method === 'POST') {
+      return requireRole('ADMIN')(handleAdminSetGender)(request, env, url, user, seg[2]);
     }
     if (seg.length === 2 && seg[1] === 'verifications' && method === 'GET') {
       return requireRole('ADMIN')(handleAdminVerifications)(request, env, url, user);

@@ -101,6 +101,34 @@
     </div>
 
     <div class="card">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Users &amp; Male / Female Status (Admin Only)</div>
+        <div class="flex gap-1.5 text-xs" id="admGenderFilters">
+          <button type="button" onclick="setGenderFilter('ALL')" class="px-2.5 py-1 rounded-full border border-orange-500 bg-orange-500 text-white font-semibold" data-gf="ALL">All</button>
+          <button type="button" onclick="setGenderFilter('M')" class="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 font-semibold" data-gf="M">Male (M)</button>
+          <button type="button" onclick="setGenderFilter('F')" class="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 font-semibold" data-gf="F">Female (F)</button>
+          <button type="button" onclick="setGenderFilter('UNSET')" class="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 font-semibold" data-gf="UNSET">Unset</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left">
+          <thead>
+            <tr>
+              <th class="font-semibold text-gray-600">User ID</th>
+              <th class="font-semibold text-gray-600">Email</th>
+              <th class="font-semibold text-gray-600">Gender</th>
+              <th class="font-semibold text-gray-600">Verification</th>
+              <th class="font-semibold text-gray-600">Set Gender</th>
+            </tr>
+          </thead>
+          <tbody id="admUsersBody">
+            <tr><td colspan="5" class="text-center py-4 text-sm text-gray-500">Loading users...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="text-xs font-semibold text-gray-500 uppercase mb-3 tracking-wider">Open reports</div>
       <div id="admReports" class="space-y-2">
         <div class="text-sm text-gray-500">Loading reports...</div>
@@ -114,6 +142,60 @@
 <script>
 const el = (id) => document.getElementById(id);
 let currentUser = null;
+let cachedUsers = [];
+let genderFilter = 'ALL';
+
+function genderBadge(g) {
+  if (g === 'M') return '<span class="badge bg-blue-100 text-blue-800">Male (M)</span>';
+  if (g === 'F') return '<span class="badge bg-pink-100 text-pink-800">Female (F)</span>';
+  return '<span class="badge bg-gray-100 text-gray-500">Not set</span>';
+}
+
+window.setGenderFilter = (f) => {
+  genderFilter = f;
+  document.querySelectorAll('#admGenderFilters button').forEach((b) => {
+    const active = b.dataset.gf === f;
+    b.className = active
+      ? 'px-2.5 py-1 rounded-full border border-orange-500 bg-orange-500 text-white font-semibold'
+      : 'px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 font-semibold';
+  });
+  renderUsersTable();
+};
+
+function renderUsersTable() {
+  const uBody = el('admUsersBody');
+  if (!uBody) return;
+  const list = cachedUsers.filter((u) => {
+    if (genderFilter === 'ALL') return true;
+    if (genderFilter === 'M') return u.verified_gender === 'M';
+    if (genderFilter === 'F') return u.verified_gender === 'F';
+    return !u.verified_gender;
+  });
+  uBody.innerHTML = '';
+  if (!list.length) {
+    uBody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-sm text-gray-500">No users in this filter.</td></tr>';
+    return;
+  }
+  for (const u of list) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <div class="font-semibold text-gray-900">${escapeHtml(u.anon_tag)}</div>
+        <div class="text-[11px] text-gray-400">${escapeHtml(u.role)} &bull; ${u.phone_verified ? 'Phone OK' : 'No phone'}</div>
+      </td>
+      <td class="text-xs text-gray-700">${escapeHtml(u.email)}</td>
+      <td>${genderBadge(u.verified_gender)}</td>
+      <td><span class="badge ${u.verification_status === 'VERIFIED' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}">${escapeHtml(u.verification_status)}</span></td>
+      <td>
+        <div class="flex gap-1.5">
+          <button onclick="appSetGender('${escapeHtml(u.id)}','M')" class="px-2.5 py-1 rounded text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">M</button>
+          <button onclick="appSetGender('${escapeHtml(u.id)}','F')" class="px-2.5 py-1 rounded text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100">F</button>
+        </div>
+      </td>
+    `;
+    uBody.appendChild(tr);
+  }
+}
 
 async function init() {
   currentUser = await me();
@@ -169,7 +251,15 @@ async function init() {
 }
 
 async function refreshAdmin() {
-  const [r, vr] = await Promise.all([api('/api/admin/disputes'), getAdminVerifications()]);
+  const [r, vr, ur] = await Promise.all([
+    api('/api/admin/disputes'),
+    getAdminVerifications(),
+    api('/api/admin/users'),
+  ]);
+  if (ur && ur.ok && ur.data) {
+    cachedUsers = ur.data.users || [];
+    renderUsersTable();
+  }
 
   const vBox = el('admVerifs');
   if (vr && vr.ok && vr.data) {
@@ -225,8 +315,8 @@ async function refreshAdmin() {
           <div class="text-xs text-gray-500">#${escapeHtml(o.id.slice(0, 6))} &bull; ${escapeHtml(spotLabel(o.handover_spot))}</div>
           <a href="/order.html?id=${encodeURIComponent(o.id)}" class="text-xs text-orange-600 hover:underline">View chat &amp; proof &rarr;</a>
         </td>
-        <td>${escapeHtml(o.customer_name || '--')}</td>
-        <td>${escapeHtml(o.worker_name || '--')}</td>
+        <td>${escapeHtml(o.customer_name || '--')} ${o.customer_gender ? genderBadge(o.customer_gender) : ''}</td>
+        <td>${escapeHtml(o.worker_name || '--')} ${o.worker_gender ? genderBadge(o.worker_gender) : ''}</td>
         <td>${money(o.amount_inr)}</td>
         <td><span class="badge ${statusBadge(o.status)}">${escapeHtml(o.status.replace(/_/g, ' '))}</span></td>
         <td class="text-xs text-gray-500">${relativeTime(o.updated_at)}</td>
@@ -290,6 +380,19 @@ async function refreshAdmin() {
     }
   }
 }
+
+window.appSetGender = async (userId, gender) => {
+  if (!confirm(`Set this user as ${gender === 'M' ? 'Male (M)' : 'Female (F)'} and mark VERIFIED?`)) return;
+  const r = await api(`/api/admin/users/${encodeURIComponent(userId)}/gender`, {
+    method: 'POST',
+    body: { gender },
+  });
+  if (!r || !r.ok) {
+    alert((r && r.data && r.data.error) || 'Failed');
+    return;
+  }
+  await refreshAdmin();
+};
 
 window.appVerifyDecide = async (userId, decision, gender) => {
   let note = '';
