@@ -87,9 +87,9 @@ export function cookieOptions(request, env) {
   return { isHttps, domain };
 }
 
-export function setSessionCookie(token, opts = {}) {
+export function buildCookieString(name, value, maxAge, opts = {}) {
   const { isHttps = true, domain = '' } = typeof opts === 'boolean' ? { isHttps: opts } : opts;
-  const parts = [`rm_sess=${token}`, 'HttpOnly', 'Path=/', 'Max-Age=2592000'];
+  const parts = [`${name}=${value}`, 'HttpOnly', 'Path=/', `Max-Age=${maxAge}`];
   if (domain) {
     parts.push(`Domain=${domain}`);
     parts.push('SameSite=Lax');
@@ -103,20 +103,12 @@ export function setSessionCookie(token, opts = {}) {
   return parts.join('; ');
 }
 
+export function setSessionCookie(token, opts = {}) {
+  return buildCookieString('rm_sess', token, 2592000, opts);
+}
+
 export function clearSessionCookie(opts = {}) {
-  const { isHttps = true, domain = '' } = typeof opts === 'boolean' ? { isHttps: opts } : opts;
-  const parts = ['rm_sess=', 'HttpOnly', 'Path=/', 'Max-Age=0'];
-  if (domain) {
-    parts.push(`Domain=${domain}`);
-    parts.push('SameSite=Lax');
-    if (isHttps) parts.push('Secure');
-  } else if (isHttps) {
-    parts.push('SameSite=None');
-    parts.push('Secure');
-  } else {
-    parts.push('SameSite=Lax');
-  }
-  return parts.join('; ');
+  return buildCookieString('rm_sess', '', 0, opts);
 }
 
 export async function sendOtpEmail({ to, otp, env }) {

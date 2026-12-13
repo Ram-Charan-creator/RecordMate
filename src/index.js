@@ -5,6 +5,7 @@ import {
   hashOtp,
   otpMatches,
   cookieOptions,
+  buildCookieString,
   setSessionCookie,
   clearSessionCookie,
   sendOtpEmail,
@@ -187,10 +188,23 @@ async function getRequestUser(request, env) {
   return { user };
 }
 
+async function hasAdminUnlock(request, env, user) {
+  const passcode = String((env && env.ADMIN_PASSCODE) || '').trim();
+  if (!passcode) return true;
+  const cookie = request.headers.get('cookie') || '';
+  const m = cookie.match(/(?:^|;\s*)rm_adm=([^;]+)/);
+  if (!m || !env.JWT_SECRET) return false;
+  const payload = await verifyJwt(m[1], env.JWT_SECRET);
+  return Boolean(payload && payload.sub === user.id && payload.scope === 'admin_unlock');
+}
+
 function requireRole(role) {
   return (handler) => async (request, env, url, user, ...args) => {
     if (!user) return err('Authentication required', 401);
     if (user.role !== role) return err('Forbidden', 403);
+    if (role === 'ADMIN' && !(await hasAdminUnlock(request, env, user))) {
+      return err('Admin personal password required', 423, {}, { admin_locked: true });
+    }
     return handler(request, env, url, user, ...args);
   };
 }
@@ -2005,6 +2019,40 @@ async function handleApi(request, env, url, user, ctx) {
 
   // ---- admin ----
   if (resource === 'admin') {
+    if (seg.length === 2 && seg[1] === 'status' && method === 'GET') {
+      if (user.role !== 'ADMIN') return err('Forbidden', 403);
+      const required = Boolean(String((env && env.ADMIN_PASSCODE) || '').trim());
+      const unlocked = await hasAdminUnlock(request, env, user);
+      return json({ admin_passcode_required: required, unlocked });
+    }
+    if (seg.length === 2 && seg[1] === 'unlock' && method === 'POST') {
+      if (user.role !== 'ADMIN') return err('Forbidden', 403);
+      const rl = rateLimit(`admul:${user.id}`, 5, 60000);
+      if (!rl.allowed) return err('Too many password attempts — wait 1 minute', 429, { 'Retry-After': '60' });
+      const expected = String((env && env.ADMIN_PASSCODE) || '').trim();
+      if (!expected) return json({ ok: true, unlocked: true });
+      const body = await readJson(request);
+      const entered = String((body && body.passcode) || '');
+      const ok = await otpMatches(entered, await hashOtp(expected));
+      if (!ok) return err('Incorrect Admin password', 401);
+      const tok = await signJwt(
+        { sub: user.id, scope: 'admin_unlock', exp: Math.floor(now() / 1000) + 4 * 3600 },
+        env.JWT_SECRET
+      );
+      return json(
+        { ok: true, unlocked: true },
+        200,
+        { 'Set-Cookie': buildCookieString('rm_adm', tok, 4 * 3600, cookieOptions(request, env)) }
+      );
+    }
+    if (seg.length === 2 && seg[1] === 'lock' && method === 'POST') {
+      if (user.role !== 'ADMIN') return err('Forbidden', 403);
+      return json(
+        { ok: true, unlocked: false },
+        200,
+        { 'Set-Cookie': buildCookieString('rm_adm', '', 0, cookieOptions(request, env)) }
+      );
+    }
     if (seg.length === 2 && seg[1] === 'disputes' && method === 'GET') {
       return requireRole('ADMIN')(handleAdminDisputes)(request, env, url, user);
     }

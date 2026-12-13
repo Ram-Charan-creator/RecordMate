@@ -34,6 +34,7 @@
     </a>
     <div class="flex items-center gap-3">
       <span id="admUser" class="text-sm text-gray-600 hidden"></span>
+      <button id="btnAdminLock" type="button" class="hidden text-xs border border-gray-200 px-2.5 py-1 rounded-lg text-gray-700 hover:border-orange-400">Lock</button>
       <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
     </div>
   </div>
@@ -50,7 +51,20 @@
 
   <div id="admError" class="hidden bg-red-50 border border-red-200 text-red-800 text-sm p-3 rounded mb-4"></div>
 
-  <div class="space-y-4">
+  <!-- Admin Personal Password Lock Screen -->
+  <div id="admLockBox" class="hidden max-w-md mx-auto card space-y-4 my-8">
+    <div>
+      <h3 class="font-bold text-lg text-gray-900">Admin Personal Password Required</h3>
+      <p class="text-xs text-gray-500 mt-0.5">Enter your personal Admin password to unlock verifications &amp; payouts.</p>
+    </div>
+    <form id="admUnlockForm" class="space-y-3">
+      <input id="admPasscodeInput" type="password" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Enter personal Admin password" required>
+      <button id="btnAdmUnlock" type="submit" class="btn-primary w-full text-sm">Unlock Admin Panel</button>
+      <p id="admUnlockMsg" class="text-xs text-red-600 min-h-[1rem]"></p>
+    </form>
+  </div>
+
+  <div id="admContent" class="space-y-4">
     <div class="card">
       <div class="flex items-center justify-between mb-3">
         <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Pending ID &amp; Gender Verifications (selfie deleted immediately on decision)</div>
@@ -117,6 +131,39 @@ async function init() {
   }
   el('admUser').textContent = currentUser.anon_tag || currentUser.display_name;
   el('admUser').classList.remove('hidden');
+
+  const st = await api('/api/admin/status');
+  if (st && st.ok && st.data && st.data.admin_passcode_required) {
+    el('btnAdminLock').classList.remove('hidden');
+    el('btnAdminLock').onclick = async () => {
+      await api('/api/admin/lock', { method: 'POST' });
+      location.reload();
+    };
+    if (!st.data.unlocked) {
+      el('admContent').classList.add('hidden');
+      el('admLockBox').classList.remove('hidden');
+      el('admUnlockForm').onsubmit = async (e) => {
+        e.preventDefault();
+        el('btnAdmUnlock').disabled = true;
+        el('admUnlockMsg').textContent = '';
+        const ur = await api('/api/admin/unlock', {
+          method: 'POST',
+          body: { passcode: el('admPasscodeInput').value },
+        });
+        el('btnAdmUnlock').disabled = false;
+        if (ur && ur.ok) {
+          el('admLockBox').classList.add('hidden');
+          el('admContent').classList.remove('hidden');
+          await refreshAdmin();
+          setInterval(refreshAdmin, 8000);
+        } else {
+          el('admUnlockMsg').textContent = (ur && ur.data && ur.data.error) || 'Wrong password';
+        }
+      };
+      return;
+    }
+  }
+
   await refreshAdmin();
   setInterval(refreshAdmin, 8000);
 }
