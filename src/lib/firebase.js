@@ -28,7 +28,7 @@ async function getGoogleJwks() {
   return keys;
 }
 
-export async function verifyFirebaseIdToken(idToken, projectId, { jwks = null } = {}) {
+export async function verifyFirebaseIdToken(idToken, projectId, { jwks = null, allowPhoneOnly = false } = {}) {
   if (!idToken || !projectId) return null;
   const parts = String(idToken).split('.');
   if (parts.length !== 3) return null;
@@ -53,7 +53,9 @@ export async function verifyFirebaseIdToken(idToken, projectId, { jwks = null } 
   if (Number(payload.auth_time || 0) > nowSec + 300) return null;
 
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
-  if (!email || !email.includes('@')) return null;
+  const phoneNumber = typeof payload.phone_number === 'string' ? payload.phone_number.trim() : '';
+  if (!allowPhoneOnly && (!email || !email.includes('@'))) return null;
+  if (allowPhoneOnly && (!email || !email.includes('@')) && !phoneNumber) return null;
 
   const keys = jwks || (await getGoogleJwks());
   const jwk = keys.find((k) => k.kid === header.kid);
@@ -79,6 +81,7 @@ export async function verifyFirebaseIdToken(idToken, projectId, { jwks = null } 
     uid: payload.sub,
     email,
     emailVerified: Boolean(payload.email_verified),
+    phoneNumber,
     name: typeof payload.name === 'string' ? payload.name.trim() : '',
   };
 }

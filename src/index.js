@@ -20,7 +20,7 @@ import {
   hasOffPlatformContact,
 } from './lib/auth.js';
 import { rateLimit, clientIp } from './lib/rateLimit.js';
-import { uploadImage, getImage, orderIdFromKey } from './lib/images.js';
+import { uploadImage, uploadVerificationImage, getImage, deleteImage, orderIdFromKey } from './lib/images.js';
 import {
   verifyCashfreeWebhookSignature,
   createCashfreeOrder,
@@ -32,6 +32,15 @@ import {
   getPayoutCredentials,
 } from './lib/payments.js';
 import { verifyFirebaseIdToken } from './lib/firebase.js';
+import {
+  notifyUsers,
+  notifyMatchingWorkersNewOrder,
+  notifyOrderAccepted,
+  notifyOrderPaid,
+  notifyNewChatMessage,
+  notifyHandoverReady,
+  runDeadlineReminders,
+} from './lib/notifications.js';
 
 function now() {
   return Date.now();
@@ -99,7 +108,7 @@ function err(message, status = 400, extraHeaders = {}, extraBody = {}) {
 
 function sanitizeOrder(order, user = null) {
   if (!order) return null;
-  const { handover_otp_hash, handover_otp_plain, ...safe } = order;
+  const { handover_otp_hash, handover_otp_plain, terms_accepted_ip, ...safe } = order;
   safe.total_amount = Number(order.total_amount || order.amount_inr || 0);
   safe.platform_fee = Number(order.platform_fee || order.platform_fee_inr || 0);
   safe.worker_payout = Number(order.worker_payout || Math.max(0, safe.total_amount - safe.platform_fee));
@@ -114,6 +123,47 @@ function sanitizeOrder(order, user = null) {
     safe.handover_otp = handover_otp_plain;
   }
   return safe;
+}
+
+function anonToken(user) {
+  if (!user) return 'User #000';
+  if (user.anon_tag) return user.anon_tag;
+  const digits = String(user.id || '').replace(/\D/g, '').slice(-3) || '100';
+  return `User #${digits.padStart(3, '0')}`;
+}
+
+function maskPhone(phone) {
+  if (!phone) return '';
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length < 4) return '';
+  return `******${digits.slice(-4)}`;
+}
+
+function normalizeIndianPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  let core = digits;
+  if (digits.length === 12 && digits.startsWith('91')) core = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) core = digits.slice(1);
+  if (!/^[6-9]\d{9}$/.test(core)) return null;
+  return `+91${core}`;
+}
+
+function generate4DigitCode() {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(1000 + (arr[0] % 9000));
+}
+
+async function recordConsent(env, userId, action, orderId, request) {
+  const ts = now();
+  const ip = clientIp(request) || 'unknown';
+  const ua = (request.headers.get('user-agent') || '').slice(0, 240);
+  await env.DB.prepare(
+    'INSERT INTO consent_logs (id, user_id, action, order_id, accepted_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  )
+    .bind(uuid(), userId, action, orderId || null, ts, ip, ua)
+    .run();
+  return { ts, ip };
 }
 
 function hasWorkerPayoutDetails(worker) {
@@ -165,18 +215,54 @@ async function getUserByEmail(env, email) {
   return env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
 }
 
-async function upsertUser(env, email, displayName, role = 'USER') {
+async function nextAnonTag(env) {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first();
+  const base = 101 + Number((row && row.cnt) || 0);
+  for (let i = 0; i < 10; i++) {
+    const tag = `User #${base + i}`;
+    const taken = await env.DB.prepare('SELECT id FROM users WHERE anon_tag = ?').bind(tag).first();
+    if (!taken) return tag;
+  }
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return `User #${1000 + (arr[0] % 9000)}`;
+}
+
+async function ensureAnonTag(env, user) {
+  if (!user || user.anon_tag) return user;
+  const tag = await nextAnonTag(env);
+  await env.DB.prepare('UPDATE users SET anon_tag = ? WHERE id = ? AND anon_tag IS NULL')
+    .bind(tag, user.id)
+    .run();
+  return { ...user, anon_tag: tag };
+}
+
+async function upsertUser(env, email, displayName, role = 'USER', opts = {}) {
   let user = await getUserByEmail(env, email);
   if (!user) {
     const id = uuid();
+    const anonTag = await nextAnonTag(env);
+    const ts = now();
     await env.DB.prepare(
-      'INSERT INTO users (id, email, display_name, role, is_blocked, created_at) VALUES (?, ?, ?, ?, 0, ?)'
+      'INSERT INTO users (id, email, display_name, anon_tag, role, verification_status, phone_verified, terms_accepted_at, terms_accepted_ip, is_blocked, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?)'
     )
-      .bind(id, email, displayName || email.split('@')[0], role, now())
+      .bind(
+        id,
+        email,
+        displayName || email.split('@')[0],
+        anonTag,
+        role,
+        'UNVERIFIED',
+        opts.termsAt || null,
+        opts.termsIp || null,
+        ts
+      )
       .run();
     user = await getUserByEmail(env, email);
+    return { user, isNew: true };
   }
-  return user;
+  user = await ensureAnonTag(env, user);
+  return { user, isNew: false };
 }
 
 function authRateLimit(request) {
@@ -219,6 +305,7 @@ async function handleHealth(env) {
       cashfree_configured: Boolean(pgCreds.appId && pgCreds.secretKey),
       payouts_configured: Boolean(payoutCreds.clientId && payoutCreds.clientSecret),
       commission_percent: Number(env.PLATFORM_COMMISSION_PERCENT || 12),
+      vapid_public_key: env.VAPID_PUBLIC_KEY || '',
     },
     ok ? 200 : 503
   );
@@ -227,11 +314,18 @@ async function handleHealth(env) {
 // ---------- Auth route handlers ----------
 
 function userProfilePayload(user) {
+  const tag = anonToken(user);
   return {
     id: user.id,
-    display_name: user.display_name,
+    anon_tag: tag,
+    display_name: tag,
     role: user.role,
     campus_name: user.campus_name || '',
+    phone_verified: Boolean(user.phone_verified),
+    phone_masked: maskPhone(user.phone),
+    verification_status: user.verification_status || 'UNVERIFIED',
+    is_verified: user.verification_status === 'VERIFIED',
+    verif_note: user.verif_note || '',
     payout_name: user.payout_name || '',
     payout_upi_id: user.payout_upi_id || user.payout_upi || '',
     payout_upi: user.payout_upi_id || user.payout_upi || '',
@@ -280,10 +374,28 @@ async function handleFirebaseAuth(request, env) {
   }
   if (!verified) return err('Invalid or expired Firebase sign-in token', 401);
 
+  const existing = await getUserByEmail(env, verified.email);
+  const termsAccepted = Boolean(body && body.terms_accepted === true);
+  if (!existing && !termsAccepted) {
+    return err('Please tick "I Agree to Terms & Safety Rules" before signing up', 400);
+  }
+
   const customName = body && body.display_name ? String(body.display_name).trim().slice(0, 50) : '';
   const displayName = verified.name || customName || verified.email.split('@')[0];
-  const user = await upsertUser(env, verified.email, displayName, 'USER');
+  const { user, isNew } = await upsertUser(env, verified.email, displayName, 'USER', {
+    termsAt: termsAccepted ? now() : null,
+    termsIp: termsAccepted ? clientIp(request) : null,
+  });
   if (user.is_blocked) return err('Account is blocked', 403);
+
+  if (termsAccepted && !isNew && !user.terms_accepted_at) {
+    await env.DB.prepare('UPDATE users SET terms_accepted_at = ?, terms_accepted_ip = ? WHERE id = ?')
+      .bind(now(), clientIp(request), user.id)
+      .run();
+  }
+  if (termsAccepted || isNew) {
+    await recordConsent(env, user.id, 'SIGNUP', null, request);
+  }
 
   return issueSessionResponse(request, env, user);
 }
@@ -345,14 +457,171 @@ async function handleVerifyOtp(request, env) {
     return err('Invalid OTP', 400);
   }
 
+  const existing = await getUserByEmail(env, email);
+  const termsAccepted = Boolean(body && body.terms_accepted === true);
+  if (!existing && !termsAccepted) {
+    return err('Please tick "I Agree to Terms & Safety Rules" before signing up', 400);
+  }
+
   const displayName = email.split('@')[0];
-  const user = await upsertUser(env, email, displayName, 'USER');
+  const { user, isNew } = await upsertUser(env, email, displayName, 'USER', {
+    termsAt: termsAccepted ? now() : null,
+    termsIp: termsAccepted ? clientIp(request) : null,
+  });
   if (user.is_blocked) {
     return err('Account is blocked', 403);
+  }
+  if (termsAccepted || isNew) {
+    await recordConsent(env, user.id, 'SIGNUP', null, request);
   }
   await env.DB.prepare('DELETE FROM auth_otps WHERE email = ?').bind(email).run();
 
   return issueSessionResponse(request, env, user);
+}
+
+async function dispatchSmsOtp(env, phone, otp) {
+  const isDev = String(env.DEV_MODE || '').toLowerCase() === 'true';
+  if (env.FAST2SMS_API_KEY) {
+    try {
+      const num10 = phone.replace(/^\+91/, '');
+      const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: {
+          authorization: env.FAST2SMS_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          route: 'otp',
+          variables_values: otp,
+          numbers: num10,
+        }),
+      });
+      return { accepted: res.ok, devOtp: isDev ? otp : undefined };
+    } catch {
+      return { accepted: false };
+    }
+  }
+  if (String(env.SMS_PROVIDER || '').toLowerCase() === 'log' || isDev) {
+    console.log(`[DEV PHONE OTP] To: ${phone} | OTP: ${otp}`);
+    return { accepted: true, devOtp: isDev ? otp : undefined };
+  }
+  return { accepted: false, unconfigured: true };
+}
+
+async function handleRequestPhoneOtp(request, env, url, user) {
+  const rl = authRateLimit(request);
+  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  const body = await readJson(request);
+  const phone = normalizeIndianPhone(body && body.phone);
+  if (!phone) return err('Enter a valid 10-digit Indian mobile number', 400);
+
+  const otp = generateOtp();
+  const otpHash = await hashOtp(otp);
+  const expiresAt = now() + 10 * 60 * 1000;
+  await env.DB.prepare(
+    'INSERT INTO phone_otps (phone, user_id, otp_hash, expires_at, attempts) VALUES (?, ?, ?, ?, 0) ' +
+      'ON CONFLICT(phone) DO UPDATE SET user_id=excluded.user_id, otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0'
+  )
+    .bind(phone, user ? user.id : null, otpHash, expiresAt)
+    .run();
+
+  const sent = await dispatchSmsOtp(env, phone, otp);
+  if (sent.unconfigured) {
+    return err('Direct SMS provider not configured — use Firebase Phone verification button', 501);
+  }
+  if (!sent.accepted) return err('Failed to send Phone OTP', 502);
+  const headers = {};
+  if (sent.devOtp) headers['X-Dev-OTP'] = sent.devOtp;
+  return json({ accepted: true, message: 'Phone OTP sent' }, 200, headers);
+}
+
+async function handleVerifyPhoneOtp(request, env, url, user) {
+  const rl = authRateLimit(request);
+  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  const body = await readJson(request);
+  const phone = normalizeIndianPhone(body && body.phone);
+  const otp = String((body && body.otp) || '').trim();
+  if (!phone || !otp) return err('Phone number and OTP required', 400);
+
+  const row = await env.DB.prepare('SELECT * FROM phone_otps WHERE phone = ?').bind(phone).first();
+  if (!row) return err('No OTP found for this phone number', 400);
+  const attempts = Number(row.attempts || 0) + 1;
+  if (attempts > 5) {
+    await env.DB.prepare('DELETE FROM phone_otps WHERE phone = ?').bind(phone).run();
+    return err('Too many failed attempts. Request a new OTP', 400);
+  }
+  if (now() > Number(row.expires_at)) {
+    await env.DB.prepare('DELETE FROM phone_otps WHERE phone = ?').bind(phone).run();
+    return err('OTP expired. Request a new one', 400);
+  }
+  if (!(await otpMatches(otp, row.otp_hash))) {
+    await env.DB.prepare('UPDATE phone_otps SET attempts = ? WHERE phone = ?').bind(attempts, phone).run();
+    return err('Invalid OTP', 400);
+  }
+
+  await env.DB.prepare('DELETE FROM phone_otps WHERE phone = ?').bind(phone).run();
+
+  if (user) {
+    const owner = await env.DB.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').bind(phone, user.id).first();
+    if (owner) return err('This phone number is already linked to another account', 409);
+    await env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 1, updated_at = ? WHERE id = ?')
+      .bind(phone, now(), user.id)
+      .run();
+    const updated = await getUserById(env, user.id);
+    return json({ ok: true, user: userProfilePayload(updated) });
+  }
+
+  let account = await env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first();
+  if (!account) {
+    const termsAccepted = Boolean(body && body.terms_accepted === true);
+    if (!termsAccepted) {
+      return err('Please tick "I Agree to Terms & Safety Rules" before signing up', 400);
+    }
+    const synthEmail = `phone_${phone.replace(/\D/g, '')}@phone.recordmate.local`;
+    const createdRes = await upsertUser(env, synthEmail, 'Student', 'USER', {
+      termsAt: now(),
+      termsIp: clientIp(request),
+    });
+    account = createdRes.user;
+    await env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 1 WHERE id = ?')
+      .bind(phone, account.id)
+      .run();
+    account = await getUserById(env, account.id);
+    await recordConsent(env, account.id, 'SIGNUP', null, request);
+  }
+  if (account.is_blocked) return err('Account is blocked', 403);
+  return issueSessionResponse(request, env, account);
+}
+
+async function handleVerifyPhoneFirebase(request, env, url, user) {
+  const body = await readJson(request);
+  const idToken = body && body.id_token ? String(body.id_token).trim() : '';
+  if (!idToken) return err('Firebase id_token required', 400);
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!projectId) return err('Firebase project not configured', 500);
+
+  let verified;
+  try {
+    verified = await verifyFirebaseIdToken(idToken, projectId, {
+      jwks: env.__FIREBASE_JWKS || null,
+      allowPhoneOnly: true,
+    });
+  } catch {
+    return err('Unable to verify Firebase phone token', 502);
+  }
+  if (!verified || !verified.phoneNumber) {
+    return err('Valid Firebase phone verification token required', 401);
+  }
+
+  const phone = normalizeIndianPhone(verified.phoneNumber) || verified.phoneNumber;
+  const owner = await env.DB.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').bind(phone, user.id).first();
+  if (owner) return err('This phone number is already linked to another account', 409);
+
+  await env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 1, updated_at = ? WHERE id = ?')
+    .bind(phone, now(), user.id)
+    .run();
+  const updated = await getUserById(env, user.id);
+  return json({ ok: true, user: userProfilePayload(updated) });
 }
 
 async function handleLogout(request, env) {
@@ -509,26 +778,52 @@ async function handleListOrders(request, env, url, user) {
   let orders;
   if (scope === 'mine') {
     orders = await env.DB.prepare(
-      'SELECT * FROM orders WHERE customer_id = ? OR worker_id = ? ORDER BY created_at DESC LIMIT 100'
+      'SELECT o.*, c.anon_tag AS customer_anon_tag, w.anon_tag AS worker_anon_tag ' +
+        'FROM orders o ' +
+        'LEFT JOIN users c ON o.customer_id = c.id ' +
+        'LEFT JOIN users w ON o.worker_id = w.id ' +
+        'WHERE o.customer_id = ? OR o.worker_id = ? ORDER BY o.created_at DESC LIMIT 100'
     )
       .bind(user.id, user.id)
       .all();
-  } else {
+  } else if (user.role === 'ADMIN') {
     orders = await env.DB.prepare(
-      "SELECT * FROM orders WHERE status IN ('PAID_ESCROW', 'OPEN') AND customer_id != ? ORDER BY created_at DESC LIMIT 100"
+      "SELECT o.*, c.anon_tag AS customer_anon_tag FROM orders o LEFT JOIN users c ON o.customer_id = c.id WHERE o.status IN ('PAID_ESCROW', 'OPEN') ORDER BY o.created_at DESC LIMIT 100"
+    ).all();
+  } else {
+    if (user.verification_status !== 'VERIFIED' || !['M', 'F'].includes(user.verified_gender)) {
+      return json({ orders: [], verification_required: true });
+    }
+    orders = await env.DB.prepare(
+      "SELECT o.*, c.anon_tag AS customer_anon_tag FROM orders o JOIN users c ON o.customer_id = c.id " +
+        "WHERE o.status IN ('PAID_ESCROW', 'OPEN') AND o.customer_id != ? AND c.verification_status = 'VERIFIED' AND c.verified_gender = ? " +
+        'ORDER BY o.created_at DESC LIMIT 100'
     )
-      .bind(user.id)
+      .bind(user.id, user.verified_gender)
       .all();
   }
-  const safeOrders = (orders.results || []).map((o) => sanitizeOrder(o, user));
+  const safeOrders = (orders.results || []).map((o) => {
+    const s = sanitizeOrder(o, user);
+    s.customer_name = o.customer_anon_tag || 'User #100';
+    if (o.worker_anon_tag) s.worker_name = o.worker_anon_tag;
+    delete s.customer_anon_tag;
+    delete s.worker_anon_tag;
+    return s;
+  });
   return json({ orders: safeOrders });
 }
 
 async function handleCreateOrder(request, env, url, user) {
   const rl = orderRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  if (user.verification_status !== 'VERIFIED' || !['M', 'F'].includes(user.verified_gender)) {
+    return err('Complete Phone & Live Camera ID verification in Profile before posting a request', 403);
+  }
   const body = await readJson(request);
   if (!body) return err('Invalid body', 400);
+  if (body.terms_accepted !== true) {
+    return err('You must agree to Terms & Safety Rules before creating an order', 400);
+  }
 
   const title = String(body.title || '').trim();
   const category = String(body.category || '').trim();
@@ -563,9 +858,10 @@ async function handleCreateOrder(request, env, url, user) {
   const { totalAmount, platformFee, workerPayout } = computeSplitAmounts(amount, env);
   const id = shortOrderId();
   const created = now();
+  const ip = clientIp(request) || 'unknown';
   await env.DB.prepare(
-    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, page_count, diagram_count, total_amount, platform_fee, worker_payout, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, otp_attempts, booking_paid, worker_switches, accepted_at, status, cf_order_id, cf_transfer_id, gateway_order_id, gateway_payment_id, proof_image_key, deadline_at, created_at, updated_at) ' +
-      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?)'
+    'INSERT INTO orders (id, customer_id, worker_id, title, category, description, page_count, diagram_count, total_amount, platform_fee, worker_payout, amount_inr, platform_fee_inr, handover_spot, handover_otp_hash, handover_otp_plain, otp_attempts, booking_paid, worker_switches, accepted_at, status, cf_order_id, cf_transfer_id, gateway_order_id, gateway_payment_id, proof_image_key, terms_accepted_at, terms_accepted_ip, reminder_12h_sent, reminder_2h_sent, deadline_at, created_at, updated_at) ' +
+      'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, 0, 0, ?, ?, ?)'
   )
     .bind(
       id,
@@ -582,12 +878,15 @@ async function handleCreateOrder(request, env, url, user) {
       platformFee,
       handoverSpot,
       'CREATED',
+      created,
+      ip,
       deadline,
       created,
       created
     )
     .run();
 
+  await recordConsent(env, user.id, 'ORDER_CREATE', id, request);
   const order = await getOrder(env, id);
   return json({ order: sanitizeOrder(order, user) }, 201);
 }
@@ -603,19 +902,29 @@ async function handleGetOrder(request, env, url, user, id) {
   const isOverdue = Boolean(order.status === 'ACCEPTED' && now() > Number(order.deadline_at));
 
   const reportsRes = await env.DB.prepare(
-    'SELECT r.id, r.reason, r.utr_image_key, r.status, r.admin_note, r.created_at, u.display_name AS reporter_name ' +
+    'SELECT r.id, r.reason, r.utr_image_key, r.status, r.admin_note, r.created_at, u.anon_tag AS reporter_anon_tag, u.id AS reporter_uid ' +
       'FROM reports r LEFT JOIN users u ON r.reporter_id = u.id WHERE r.order_id = ? ORDER BY r.created_at DESC LIMIT 10'
   )
     .bind(id)
     .all();
 
+  const reports = (reportsRes.results || []).map((r) => ({
+    id: r.id,
+    reason: r.reason,
+    utr_image_key: r.utr_image_key,
+    status: r.status,
+    admin_note: r.admin_note,
+    created_at: r.created_at,
+    reporter_name: r.reporter_anon_tag || 'User #100',
+  }));
+
   return json({
     order: {
       ...safe,
-      customer_name: customer ? customer.display_name : null,
-      worker_name: worker ? worker.display_name : null,
+      customer_name: anonToken(customer),
+      worker_name: worker ? anonToken(worker) : null,
       is_overdue: isOverdue,
-      reports: reportsRes.results || [],
+      reports,
     },
   });
 }
@@ -634,7 +943,7 @@ async function transitionOrderToPaidEscrow(env, orderId, cfOrderId, paymentId) {
 }
 
 // POST /api/orders/:id/create-payment (and /pay alias)
-async function handleCreatePayment(request, env, url, user, id) {
+async function handleCreatePayment(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.customer_id !== user.id) return err('Only the customer can pay', 403);
@@ -650,6 +959,11 @@ async function handleCreatePayment(request, env, url, user, id) {
     const locked = await transitionOrderToPaidEscrow(env, id, null, paymentId);
     if (!locked) return err('Order payment already processed', 409);
     const updated = await getOrder(env, id);
+    const bg = Promise.all([
+      notifyOrderPaid(env, updated, user),
+      notifyMatchingWorkersNewOrder(env, updated, user),
+    ]);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
     return json({
       order: sanitizeOrder(updated, user),
       offline: true,
@@ -669,7 +983,7 @@ async function handleCreatePayment(request, env, url, user, id) {
       amountInr: totalAmount,
       customerId: user.id,
       customerEmail: user.email,
-      customerName: user.display_name,
+      customerName: anonToken(user),
       returnUrl,
       notifyUrl,
     });
@@ -694,7 +1008,7 @@ async function handleCreatePayment(request, env, url, user, id) {
 }
 
 // POST /api/orders/:id/verify-payment (server-to-server fallback check)
-async function handleVerifyPayment(request, env, url, user, id) {
+async function handleVerifyPayment(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
@@ -729,16 +1043,25 @@ async function handleVerifyPayment(request, env, url, user, id) {
   const existing = await env.DB.prepare('SELECT id FROM orders WHERE gateway_payment_id = ?')
     .bind(paymentId)
     .first();
+  let newlyPaid = false;
   if (!existing) {
-    await transitionOrderToPaidEscrow(env, order.id, cfOrderId, paymentId);
+    newlyPaid = await transitionOrderToPaidEscrow(env, order.id, cfOrderId, paymentId);
   }
 
   const updated = await getOrder(env, id);
+  if (newlyPaid && updated) {
+    const customer = await getUserById(env, updated.customer_id);
+    const bg = Promise.all([
+      notifyOrderPaid(env, updated, customer),
+      notifyMatchingWorkersNewOrder(env, updated, customer),
+    ]);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
+  }
   return json({ paid: true, order: sanitizeOrder(updated, user) });
 }
 
 // POST /api/webhooks/cashfree-pg (and /api/webhooks/cashfree alias)
-async function handleCashfreePgWebhook(request, env) {
+async function handleCashfreePgWebhook(request, env, ctx) {
   const timestamp = request.headers.get('x-webhook-timestamp') || '';
   const signature = request.headers.get('x-webhook-signature') || '';
   const body = await request.text();
@@ -787,13 +1110,22 @@ async function handleCashfreePgWebhook(request, env) {
     return json({ ok: true });
   }
 
-  await transitionOrderToPaidEscrow(env, order.id, cfOrderId, paymentId);
+  const locked = await transitionOrderToPaidEscrow(env, order.id, cfOrderId, paymentId);
+  if (locked) {
+    const updated = await getOrder(env, order.id);
+    const customer = await getUserById(env, order.customer_id);
+    const bg = Promise.all([
+      notifyOrderPaid(env, updated, customer),
+      notifyMatchingWorkersNewOrder(env, updated, customer),
+    ]);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(bg);
+  }
   return json({ ok: true });
 }
 
 // ---------- Worker Claim & Proof ----------
 
-async function handleAcceptOrder(request, env, url, user, id) {
+async function handleAcceptOrder(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!['PAID_ESCROW', 'OPEN'].includes(order.status)) {
@@ -801,6 +1133,15 @@ async function handleAcceptOrder(request, env, url, user, id) {
   }
   if (order.customer_id === user.id) return err('You cannot accept your own request', 403);
   if (user.role === 'ADMIN') return err('Admins cannot accept orders', 403);
+
+  // Strict Silent Gender-to-Gender Matching ('M'<->'M', 'F'<->'F')
+  if (user.verification_status !== 'VERIFIED' || !['M', 'F'].includes(user.verified_gender)) {
+    return err('Complete Phone & Live Camera ID verification in Profile before accepting requests', 403);
+  }
+  const customer = await getUserById(env, order.customer_id);
+  if (!customer || customer.verification_status !== 'VERIFIED' || customer.verified_gender !== user.verified_gender) {
+    return err('You are not eligible to accept this request', 403);
+  }
 
   const rl = orderRateLimit(user);
   if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
@@ -816,11 +1157,12 @@ async function handleAcceptOrder(request, env, url, user, id) {
   if (changes !== 1) return err('Order was accepted by someone else', 409);
 
   const updated = await getOrder(env, id);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(notifyOrderAccepted(env, updated));
   return json({ order: sanitizeOrder(updated, user) });
 }
 
 // POST /api/orders/:id/handover-ready   (worker submits completion proof photo)
-async function handleHandoverReady(request, env, url, user, id) {
+async function handleHandoverReady(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (order.worker_id !== user.id) return err('Only the assigned worker can do this', 403);
@@ -850,6 +1192,7 @@ async function handleHandoverReady(request, env, url, user, id) {
   if (changes !== 1) return err('Order state changed', 409);
 
   const updated = await getOrder(env, id);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(notifyHandoverReady(env, updated));
   return json({ order: sanitizeOrder(updated, user) });
 }
 
@@ -1182,7 +1525,7 @@ async function handleGetMessages(request, env, url, user, id) {
   const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit') || 50)), 100);
 
   let q =
-    'SELECT m.id, m.order_id, m.sender_id, m.body, m.image_key, m.created_at, u.display_name AS sender_name ' +
+    'SELECT m.id, m.order_id, m.sender_id, m.body, m.image_key, m.created_at, u.anon_tag AS sender_anon_tag ' +
     'FROM messages m LEFT JOIN users u ON m.sender_id = u.id WHERE m.order_id = ?';
   const params = [id];
   if (after !== null && Number.isFinite(after) && after > 0) {
@@ -1196,7 +1539,7 @@ async function handleGetMessages(request, env, url, user, id) {
   const messages = (res.results || []).map((m) => ({
     id: m.id,
     sender_id: m.sender_id,
-    sender_name: m.sender_name || 'Student',
+    sender_name: m.sender_anon_tag || 'User #100',
     body: m.body,
     image_key: m.image_key,
     created_at: m.created_at,
@@ -1205,7 +1548,7 @@ async function handleGetMessages(request, env, url, user, id) {
 }
 
 // POST /api/orders/:id/messages
-async function handlePostMessage(request, env, url, user, id) {
+async function handlePostMessage(request, env, url, user, id, ctx) {
   const order = await getOrder(env, id);
   if (!order) return err('Order not found', 404);
   if (!isOrderParticipant(user, order)) return err('Forbidden', 403);
@@ -1233,11 +1576,15 @@ async function handlePostMessage(request, env, url, user, id) {
     .bind(msgId, id, user.id, text || null, imageKey, createdAt)
     .run();
 
+  if (ctx && ctx.waitUntil) {
+    ctx.waitUntil(notifyNewChatMessage(env, order, user.id, text));
+  }
+
   return json(
     {
       id: msgId,
       sender_id: user.id,
-      sender_name: user.display_name || 'You',
+      sender_name: anonToken(user),
       body: text || null,
       image_key: imageKey,
       created_at: createdAt,
@@ -1293,24 +1640,202 @@ async function handleGetImage(request, env, url, user, key) {
   });
 }
 
+// ---------- Live Camera ID Verification & Silent Gender Matching ----------
+
+async function handleVerificationChallenge(request, env, url, user) {
+  if (user.verification_status === 'VERIFIED') {
+    return json({ already_verified: true, user: userProfilePayload(user) });
+  }
+  const code = generate4DigitCode();
+  const expiresAt = now() + 15 * 60 * 1000;
+  await env.DB.prepare(
+    'UPDATE users SET verif_code = ?, verif_code_expires_at = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(code, expiresAt, now(), user.id)
+    .run();
+  return json({ code, expires_at: expiresAt });
+}
+
+async function handleVerificationSubmit(request, env, url, user) {
+  const rl = imageRateLimit(user);
+  if (!rl.allowed) return err('Too many requests', 429, { 'Retry-After': '60' });
+  if (user.verification_status === 'VERIFIED') {
+    return err('Account is already verified', 409);
+  }
+  if (!user.verif_code || !user.verif_code_expires_at || now() > Number(user.verif_code_expires_at)) {
+    return err('Verification code expired — generate a fresh 4-digit code first', 400);
+  }
+
+  const body = await readJson(request);
+  if (!body || !body.data) return err('Live selfie with ID image is required', 400);
+
+  let bytes;
+  try {
+    const bin = atob(String(body.data));
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch {
+    return err('Invalid base64 image data', 400);
+  }
+
+  const oldKey = user.verif_image_key;
+  let result;
+  try {
+    result = await uploadVerificationImage(env, user.id, bytes, body.file_name || 'selfie.webp');
+  } catch (e) {
+    return err(e.message || 'Invalid image', e.status || 400);
+  }
+
+  if (oldKey) {
+    await deleteImage(env, oldKey);
+  }
+
+  await env.DB.prepare(
+    "UPDATE users SET verification_status = 'PENDING', verif_image_key = ?, verif_note = NULL, updated_at = ? WHERE id = ?"
+  )
+    .bind(result.key, now(), user.id)
+    .run();
+
+  const updated = await getUserById(env, user.id);
+  return json({ ok: true, user: userProfilePayload(updated) });
+}
+
+async function handleAdminVerifications(request, env) {
+  const res = await env.DB.prepare(
+    "SELECT id, anon_tag, verif_code, phone_verified, created_at, updated_at FROM users WHERE verification_status = 'PENDING' AND verif_image_key IS NOT NULL ORDER BY updated_at ASC LIMIT 50"
+  ).all();
+  const verifications = (res.results || []).map((u) => ({
+    id: u.id,
+    anon_tag: u.anon_tag || 'User #100',
+    verif_code: u.verif_code || '----',
+    phone_verified: Boolean(u.phone_verified),
+    created_at: u.created_at,
+    updated_at: u.updated_at,
+  }));
+  return json({ verifications });
+}
+
+async function handleAdminVerificationImage(request, env, url, user, targetUserId) {
+  const target = await getUserById(env, targetUserId);
+  if (!target || !target.verif_image_key) return err('Verification photo not found', 404);
+  const obj = await getImage(env, target.verif_image_key);
+  if (!obj) return err('Verification photo missing in storage', 404);
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream',
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+async function handleAdminVerificationDecide(request, env, url, adminUser, targetUserId, ctx) {
+  const target = await getUserById(env, targetUserId);
+  if (!target) return err('User not found', 404);
+
+  const body = await readJson(request);
+  const decision = String((body && body.decision) || '').toUpperCase();
+  const gender = String((body && body.gender) || '').toUpperCase();
+  const note = String((body && body.note) || '').trim().slice(0, 200);
+  const imageKey = target.verif_image_key;
+
+  if (decision === 'APPROVE') {
+    if (gender !== 'M' && gender !== 'F') {
+      return err("Select gender ('M' or 'F') before approving verification", 400);
+    }
+    await env.DB.prepare(
+      "UPDATE users SET verified_gender = ?, verification_status = 'VERIFIED', verif_code = NULL, verif_code_expires_at = NULL, verif_image_key = NULL, verif_note = NULL, updated_at = ? WHERE id = ?"
+    )
+      .bind(gender, now(), target.id)
+      .run();
+    if (imageKey) {
+      await deleteImage(env, imageKey);
+    }
+    if (ctx && ctx.waitUntil) {
+      ctx.waitUntil(
+        notifyUsers(env, [target], {
+          title: 'Verification Approved!',
+          body: 'Your RecordMate student verification is approved. You can now post and accept requests.',
+          url: '/dashboard.html',
+        })
+      );
+    }
+    return json({ ok: true, verification_status: 'VERIFIED', photo_deleted: Boolean(imageKey) });
+  }
+
+  if (decision === 'REJECT') {
+    const rejectNote = note || 'Live selfie + 4-digit code or Masked/College ID was unclear. Please try again.';
+    await env.DB.prepare(
+      "UPDATE users SET verified_gender = NULL, verification_status = 'REJECTED', verif_code = NULL, verif_code_expires_at = NULL, verif_image_key = NULL, verif_note = ?, updated_at = ? WHERE id = ?"
+    )
+      .bind(rejectNote, now(), target.id)
+      .run();
+    if (imageKey) {
+      await deleteImage(env, imageKey);
+    }
+    if (ctx && ctx.waitUntil) {
+      ctx.waitUntil(
+        notifyUsers(env, [target], {
+          title: 'Verification Needs Retake',
+          body: rejectNote,
+          url: '/dashboard.html',
+        })
+      );
+    }
+    return json({ ok: true, verification_status: 'REJECTED', photo_deleted: Boolean(imageKey) });
+  }
+
+  return err('Invalid decision (expected APPROVE or REJECT)', 400);
+}
+
+// ---------- Web Push Subscriptions ----------
+
+async function handlePushSubscribe(request, env, url, user) {
+  const body = await readJson(request);
+  const endpoint = body && body.endpoint ? String(body.endpoint).trim() : '';
+  const p256dh = body && body.keys && body.keys.p256dh ? String(body.keys.p256dh).trim() : '';
+  const auth = body && body.keys && body.keys.auth ? String(body.keys.auth).trim() : '';
+  if (!endpoint.startsWith('https://') || !p256dh || !auth) {
+    return err('Valid push subscription is required', 400);
+  }
+  await env.DB.prepare(
+    'INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth'
+  )
+    .bind(uuid(), user.id, endpoint, p256dh, auth, now())
+    .run();
+  return json({ ok: true });
+}
+
+async function handlePushUnsubscribe(request, env, url, user) {
+  const body = await readJson(request);
+  const endpoint = body && body.endpoint ? String(body.endpoint).trim() : '';
+  if (endpoint) {
+    await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?')
+      .bind(endpoint, user.id)
+      .run();
+  }
+  return json({ ok: true });
+}
+
 // GET /api/admin/disputes (also returns PAYOUT_QUEUED orders so Admin can retry payouts!)
 async function handleAdminDisputes(request, env) {
   const orders = await env.DB.prepare(
-    "SELECT o.*, c.display_name AS customer_name, w.display_name AS worker_name " +
+    "SELECT o.*, c.anon_tag AS customer_name, w.anon_tag AS worker_name " +
       "FROM orders o " +
       "LEFT JOIN users c ON o.customer_id = c.id " +
       "LEFT JOIN users w ON o.worker_id = w.id " +
       "WHERE o.status = 'DISPUTED' ORDER BY o.updated_at DESC LIMIT 100"
   ).all();
   const queued = await env.DB.prepare(
-    "SELECT o.*, c.display_name AS customer_name, w.display_name AS worker_name " +
+    "SELECT o.*, c.anon_tag AS customer_name, w.anon_tag AS worker_name " +
       "FROM orders o " +
       "LEFT JOIN users c ON o.customer_id = c.id " +
       "LEFT JOIN users w ON o.worker_id = w.id " +
       "WHERE o.status IN ('PAYOUT_QUEUED', 'COMPLETED_APPROVED') ORDER BY o.updated_at DESC LIMIT 100"
   ).all();
   const reports = await env.DB.prepare(
-    "SELECT r.*, u.display_name AS reporter_name FROM reports r LEFT JOIN users u ON r.reporter_id = u.id WHERE r.status = 'OPEN' ORDER BY r.created_at DESC LIMIT 100"
+    "SELECT r.*, u.anon_tag AS reporter_name FROM reports r LEFT JOIN users u ON r.reporter_id = u.id WHERE r.status = 'OPEN' ORDER BY r.created_at DESC LIMIT 100"
   ).all();
   const safeDisputes = (orders.results || []).map((o) => sanitizeOrder(o, null));
   const safeQueued = (queued.results || []).map((o) => sanitizeOrder(o, null));
@@ -1372,24 +1897,29 @@ async function handleAdminResolve(request, env, url, user, id) {
 // API dispatcher
 // ---------------------------------------------------------------------------
 
-async function handleApi(request, env, url, user) {
+async function handleApi(request, env, url, user, ctx) {
   const path = url.pathname;
   const method = request.method;
   const seg = path.slice(5).split('/').filter(Boolean);
   const resource = seg[0];
 
-  // ---- public routes (no session) ----
+  // ---- public routes (no session required) ----
   if (resource === 'health' && seg.length === 1 && method === 'GET') {
     return handleHealth(env);
+  }
+  if (resource === 'push' && seg.length === 2 && seg[1] === 'vapid-public-key' && method === 'GET') {
+    return json({ publicKey: env.VAPID_PUBLIC_KEY || '' });
   }
   if (resource === 'auth' && seg.length === 2) {
     if (seg[1] === 'firebase' && method === 'POST') return handleFirebaseAuth(request, env);
     if (seg[1] === 'request-otp' && method === 'POST') return handleRequestOtp(request, env);
     if (seg[1] === 'verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
+    if (seg[1] === 'request-phone-otp' && method === 'POST') return handleRequestPhoneOtp(request, env, url, user);
+    if (seg[1] === 'verify-phone-otp' && method === 'POST') return handleVerifyPhoneOtp(request, env, url, user);
   }
   if (resource === 'webhooks' && seg.length === 2 && method === 'POST') {
     if (seg[1] === 'cashfree-pg' || seg[1] === 'cashfree') {
-      return handleCashfreePgWebhook(request, env);
+      return handleCashfreePgWebhook(request, env, ctx);
     }
   }
 
@@ -1402,9 +1932,20 @@ async function handleApi(request, env, url, user) {
     return err('Not found', 404);
   }
 
-  // ---- profile & wallet ----
-  if (resource === 'profile' && seg.length === 1 && method === 'POST') {
-    return handleUpdateProfile(request, env, url, user);
+  // ---- profile, verification, push & wallet ----
+  if (resource === 'profile') {
+    if (seg.length === 1 && method === 'POST') return handleUpdateProfile(request, env, url, user);
+    if (seg.length === 2 && seg[1] === 'verify-phone-firebase' && method === 'POST') {
+      return handleVerifyPhoneFirebase(request, env, url, user);
+    }
+  }
+  if (resource === 'verification' && seg.length === 2 && method === 'POST') {
+    if (seg[1] === 'challenge') return handleVerificationChallenge(request, env, url, user);
+    if (seg[1] === 'submit') return handleVerificationSubmit(request, env, url, user);
+  }
+  if (resource === 'push' && seg.length === 2 && method === 'POST') {
+    if (seg[1] === 'subscribe') return handlePushSubscribe(request, env, url, user);
+    if (seg[1] === 'unsubscribe') return handlePushUnsubscribe(request, env, url, user);
   }
   if (resource === 'wallet' && seg.length === 1 && method === 'GET') {
     return handleWallet(request, env, url, user);
@@ -1425,14 +1966,14 @@ async function handleApi(request, env, url, user) {
       const action = seg[2];
       if (action === 'messages') {
         if (method === 'GET') return handleGetMessages(request, env, url, user, id);
-        if (method === 'POST') return handlePostMessage(request, env, url, user, id);
+        if (method === 'POST') return handlePostMessage(request, env, url, user, id, ctx);
         return err('Method not allowed', 405);
       }
       if (method === 'POST') {
-        if (action === 'create-payment' || action === 'pay') return handleCreatePayment(request, env, url, user, id);
-        if (action === 'verify-payment' || action === 'verify-booking') return handleVerifyPayment(request, env, url, user, id);
-        if (action === 'accept') return handleAcceptOrder(request, env, url, user, id);
-        if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id);
+        if (action === 'create-payment' || action === 'pay') return handleCreatePayment(request, env, url, user, id, ctx);
+        if (action === 'verify-payment' || action === 'verify-booking') return handleVerifyPayment(request, env, url, user, id, ctx);
+        if (action === 'accept') return handleAcceptOrder(request, env, url, user, id, ctx);
+        if (action === 'handover-ready') return handleHandoverReady(request, env, url, user, id, ctx);
         if (action === 'approve') return handleApproveOrder(request, env, url, user, id);
         if (action === 'confirm-handover') return handleConfirmHandover(request, env, url, user, id);
         if (action === 'cancel') return handleCancelOrder(request, env, url, user, id);
@@ -1467,6 +2008,21 @@ async function handleApi(request, env, url, user) {
     if (seg.length === 2 && seg[1] === 'disputes' && method === 'GET') {
       return requireRole('ADMIN')(handleAdminDisputes)(request, env, url, user);
     }
+    if (seg.length === 2 && seg[1] === 'verifications' && method === 'GET') {
+      return requireRole('ADMIN')(handleAdminVerifications)(request, env, url, user);
+    }
+    if (seg.length === 4 && seg[1] === 'verifications' && seg[3] === 'image' && method === 'GET') {
+      return requireRole('ADMIN')(handleAdminVerificationImage)(request, env, url, user, seg[2]);
+    }
+    if (seg.length === 4 && seg[1] === 'verifications' && seg[3] === 'decide' && method === 'POST') {
+      return requireRole('ADMIN')((req, e, u, admin, uid) => handleAdminVerificationDecide(req, e, u, admin, uid, ctx))(
+        request,
+        env,
+        url,
+        user,
+        seg[2]
+      );
+    }
     if (seg.length === 3 && seg[1] === 'retry-payout' && method === 'POST') {
       return requireRole('ADMIN')(handleAdminRetryPayout)(request, env, url, user, seg[2]);
     }
@@ -1483,7 +2039,7 @@ async function handleApi(request, env, url, user) {
 // Worker entry (API-only; frontend served statically on Vercel)
 // ---------------------------------------------------------------------------
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const method = request.method;
 
@@ -1493,15 +2049,13 @@ export default {
 
     if (url.pathname.startsWith('/api/')) {
       try {
-        const isPublic =
+        const skipSession =
           url.pathname === '/api/health' ||
-          url.pathname === '/api/auth/firebase' ||
-          url.pathname === '/api/auth/request-otp' ||
-          url.pathname === '/api/auth/verify-otp' ||
+          url.pathname === '/api/push/vapid-public-key' ||
           url.pathname === '/api/webhooks/cashfree-pg' ||
           url.pathname === '/api/webhooks/cashfree';
-        const { user } = isPublic ? { user: null } : await getRequestUser(request, env);
-        const resp = await handleApi(request, env, url, user);
+        const { user } = skipSession ? { user: null } : await getRequestUser(request, env);
+        const resp = await handleApi(request, env, url, user, ctx);
         return withCors(resp, request, env);
       } catch (e) {
         console.error('Unhandled Worker error:', e);
@@ -1510,5 +2064,9 @@ export default {
     }
 
     return new Response('Not found', { status: 404 });
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runDeadlineReminders(env));
   },
 };

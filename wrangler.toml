@@ -19,9 +19,15 @@ BOOKING_FEE_INR = "10"
 EMAIL_PROVIDER = "log"
 DEV_MODE = "false"
 FIREBASE_PROJECT_ID = "proofly-ee1bd"
+VAPID_PUBLIC_KEY = "BE8IL26TDmIwf3wZvaTvqNHh7aJ01_pAChh2ZcwdnjlULh88Ve65f4QNqi-zRobNuBBcKzaQe7TiszNKv_s_g6Q"
+VAPID_SUBJECT = "mailto:proveit.contactus@gmail.com"
+APP_URL = "https://recordmate.proveit.co.in"
 COLLEGE_EMAIL_DOMAIN = ""
 ALLOWED_ORIGIN = "https://recordmate.proveit.co.in,https://recordmate-wheat.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8787,http://127.0.0.1:8787"
 COOKIE_SECURE = "false"
+
+[triggers]
+crons = ["*/15 * * * *"]
 
 [observability]
 enabled = true

@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RecordMate &mdash; Record Help, Done Right</title>
+<meta name="theme-color" content="#F97316">
+<link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/assets/logo-mark.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="/assets/theme.css">
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -19,72 +22,103 @@
   .surface{background:#F9FAFB}
   .input{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:.625rem;padding:.6rem .9rem;width:100%;outline:none;}
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
-  .mode-tab{flex:1;padding:.45rem;font-size:.8rem;font-weight:600;border-radius:.5rem;color:#6b7280;}
+  .mode-tab{flex:1;padding:.45rem;font-size:.78rem;font-weight:600;border-radius:.5rem;color:#6b7280;}
   .mode-tab.active{background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.06);}
 </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-40">
-  <div class="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
+  <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
     <a href="/" class="flex items-center gap-2">
       <img src="/assets/logo-mark.png" alt="RecordMate" class="h-8 w-8 object-contain">
       <span class="font-bold text-xl tracking-tight text-gray-900">Record<span class="text-orange-500">Mate</span></span>
     </a>
-    <a href="#auth-card" id="navSignInBtn" class="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-lg">
-      Sign in
-    </a>
+    <div class="flex items-center gap-2">
+      <button id="btnInstallApp" type="button" class="hidden border border-orange-300 bg-orange-50 text-orange-700 text-xs font-semibold px-3 py-2 rounded-lg hover:bg-orange-100">
+        Install App
+      </button>
+      <a href="#auth-card" id="navSignInBtn" class="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-lg">
+        Sign in
+      </a>
+    </div>
+  </div>
+  <div id="iosInstallTip" class="hidden bg-orange-50 border-t border-orange-200 text-orange-900 text-xs px-4 py-2 text-center">
+    On iPhone/iPad Safari: tap the <strong>Share</strong> icon at the bottom, then choose <strong>Add to Home Screen</strong>.
   </div>
 </nav>
 
-<main class="flex-1 max-w-4xl w-full mx-auto px-4 py-10 md:py-14">
+<main class="flex-1 max-w-5xl w-full mx-auto px-4 py-10 md:py-12">
   <div class="grid md:grid-cols-12 gap-8 items-start">
-    <!-- Left: Clear, simple explanation -->
+    <!-- Left: 10-second 4-step visual guide + safety promises -->
     <div class="md:col-span-7 space-y-6">
-      <div class="inline-block bg-orange-50 text-orange-700 border border-orange-200 text-xs font-semibold px-3 py-1 rounded-full">
-        Campus Record Support Marketplace
+      <div class="inline-flex items-center gap-2 bg-orange-50 text-orange-700 border border-orange-200 text-xs font-semibold px-3 py-1 rounded-full">
+        <span>Campus Verified</span>
+        <span>&bull;</span>
+        <span>Silent Same-Gender Match</span>
+        <span>&bull;</span>
+        <span>9 AM &ndash; 6 PM Safe Zones</span>
       </div>
       <h1 class="text-3xl md:text-4xl font-bold text-gray-900 leading-tight">
         Record help, done right.
       </h1>
       <p class="text-gray-600 text-base md:text-lg leading-relaxed">
-        Get fast help with permitted record work &mdash; <strong>formatting, clean diagrams, transcription, printing &amp; reference notes</strong> &mdash; with protected payment and a 6-digit handover OTP.
+        Get fast help with permitted record work &mdash; <strong>formatting, clean diagrams, transcription, printing &amp; reference notes</strong> &mdash; with verified campus peers, protected payments, and a 6-digit handover OTP.
       </p>
 
-      <div id="how" class="grid sm:grid-cols-3 gap-3 pt-2">
-        <div class="surface p-4 rounded-xl border border-gray-200">
-          <div class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center mb-2">1</div>
-          <div class="font-semibold text-sm mb-1">Post request</div>
-          <p class="text-xs text-gray-600">Set your task, fixed price, and campus handover spot.</p>
-        </div>
-        <div class="surface p-4 rounded-xl border border-gray-200">
-          <div class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center mb-2">2</div>
-          <div class="font-semibold text-sm mb-1">₹10 Booking Fee</div>
-          <p class="text-xs text-gray-600">Pay ₹10 to unlock private chat &amp; your 6-digit OTP.</p>
-        </div>
-        <div class="surface p-4 rounded-xl border border-gray-200">
-          <div class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center mb-2">3</div>
-          <div class="font-semibold text-sm mb-1">UPI &amp; Handover OTP</div>
-          <p class="text-xs text-gray-600">Inspect proof, pay worker via UPI QR, and share OTP.</p>
+      <!-- 4-Step Visual How RecordMate Works -->
+      <div id="how" class="space-y-3 pt-1">
+        <div class="text-xs font-bold uppercase tracking-wider text-gray-500">How RecordMate Works (10 Seconds)</div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div class="surface p-4 rounded-xl border border-gray-200 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full bg-orange-500 text-white text-sm font-bold flex items-center justify-center shrink-0">1</div>
+            <div>
+              <div class="font-semibold text-sm text-gray-900">Verify Once (₹0)</div>
+              <p class="text-xs text-gray-600 mt-0.5">Verify phone + live selfie holding your Masked/College ID &amp; 4-digit code. Photo is deleted right after approval.</p>
+            </div>
+          </div>
+          <div class="surface p-4 rounded-xl border border-gray-200 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full bg-orange-500 text-white text-sm font-bold flex items-center justify-center shrink-0">2</div>
+            <div>
+              <div class="font-semibold text-sm text-gray-900">Silent Gender Match</div>
+              <p class="text-xs text-gray-600 mt-0.5">Post with fair page pricing (min ₹3/pg) or browse matched requests anonymously as <strong>User #104</strong>.</p>
+            </div>
+          </div>
+          <div class="surface p-4 rounded-xl border border-gray-200 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full bg-orange-500 text-white text-sm font-bold flex items-center justify-center shrink-0">3</div>
+            <div>
+              <div class="font-semibold text-sm text-gray-900">Protected Cashfree Pay</div>
+              <p class="text-xs text-gray-600 mt-0.5">Pay safely via Cashfree UPI to unlock private masked chat &amp; instant WhatsApp/Email alerts.</p>
+            </div>
+          </div>
+          <div class="surface p-4 rounded-xl border border-gray-200 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full bg-orange-500 text-white text-sm font-bold flex items-center justify-center shrink-0">4</div>
+            <div>
+              <div class="font-semibold text-sm text-gray-900">Daytime Safe Handover</div>
+              <p class="text-xs text-gray-600 mt-0.5">Meet 9 AM&ndash;6 PM at Main Gate, Library, Canteen, or Dept Lobby. Share 6-digit OTP to pay worker 88%.</p>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 text-xs md:text-sm text-orange-900">
-        <strong>Permitted services only:</strong> Formatting, diagrams, transcription, printing/binding coordination, and reference notes. Never for submitting someone else's assessed academic work.
+      <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 text-xs md:text-sm text-orange-900 space-y-1">
+        <div><strong>Permitted services only:</strong> Formatting, diagrams, transcription, printing/binding coordination, and reference notes. Never for submitting assessed academic work as your own.</div>
+        <div class="text-[11px] text-orange-800">Privacy-first: Your real name, gender, email, and phone number are never shown to other students.</div>
       </div>
     </div>
 
-    <!-- Right: Single clean Sign-In Card (Google + Email/Password) -->
+    <!-- Right: Clean Sign-In Card (Google + Email/Password + Phone/Email OTP) -->
     <div id="auth-card" class="md:col-span-5 surface p-6 md:p-7 rounded-2xl border border-gray-200 shadow-sm space-y-4">
       <div>
         <h2 class="font-bold text-xl">Get started</h2>
-        <p class="text-sm text-gray-500 mt-0.5">Sign in with Google or email to post or accept requests.</p>
+        <p class="text-sm text-gray-500 mt-0.5">Sign in with Google, Email, or OTP to continue.</p>
       </div>
 
-      <div class="flex items-start gap-2">
-        <input id="authTerms" type="checkbox" class="mt-1" checked>
-        <label for="authTerms" class="text-xs text-gray-600 leading-snug">
-          I agree to the <a href="/terms.html" class="text-orange-600 underline">Terms</a> &amp; <a href="/privacy.html" class="text-orange-600 underline">Privacy Policy</a> and confirm I will use RecordMate only for permitted record assistance.
+      <!-- Mandatory UNTICKED clickwrap checkbox -->
+      <div class="flex items-start gap-2.5 bg-white border border-gray-200 rounded-xl p-3">
+        <input id="authTerms" type="checkbox" class="mt-0.5 h-4 w-4 accent-orange-500">
+        <label for="authTerms" class="text-xs text-gray-700 leading-snug cursor-pointer">
+          <strong>I Agree to Terms &amp; Safety Rules</strong> (<a href="/terms.html" class="text-orange-600 underline">Terms</a>, <a href="/privacy.html" class="text-orange-600 underline">Privacy</a>, permitted record use &amp; 9 AM&ndash;6 PM campus Safe Zones).
         </label>
       </div>
 
@@ -100,18 +134,19 @@
 
       <div class="flex items-center gap-3 text-xs text-gray-400">
         <div class="flex-1 h-px bg-gray-200"></div>
-        <span>or email &amp; password</span>
+        <span>or</span>
         <div class="flex-1 h-px bg-gray-200"></div>
       </div>
 
-      <div class="flex bg-gray-100 p-1 rounded-lg">
+      <div class="flex bg-gray-100 p-1 rounded-lg gap-1">
         <button id="tabSignIn" type="button" class="mode-tab active">Sign in</button>
         <button id="tabSignUp" type="button" class="mode-tab">Create account</button>
+        <button id="tabOtp" type="button" class="mode-tab">Email / Phone OTP</button>
       </div>
 
       <form id="emailAuthForm" class="space-y-3">
         <div id="nameField" class="hidden">
-          <label class="block text-xs font-medium text-gray-700 mb-1" for="authName">Your name</label>
+          <label class="block text-xs font-medium text-gray-700 mb-1" for="authName">Your name (kept private)</label>
           <input id="authName" type="text" class="input text-sm" placeholder="e.g. Rahul" maxlength="50">
         </div>
         <div>
@@ -128,13 +163,32 @@
         </div>
       </form>
 
+      <div id="otpAuthBox" class="hidden space-y-3">
+        <div class="flex gap-2 text-xs">
+          <button id="otpChannelEmail" type="button" class="flex-1 py-1.5 rounded-lg border border-orange-400 bg-orange-50 text-orange-700 font-semibold">Email OTP</button>
+          <button id="otpChannelPhone" type="button" class="flex-1 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-600 font-semibold">Phone OTP</button>
+        </div>
+        <div>
+          <label id="otpTargetLabel" class="block text-xs font-medium text-gray-700 mb-1" for="otpTarget">Email address</label>
+          <input id="otpTarget" type="email" class="input text-sm" placeholder="you@gmail.com">
+        </div>
+        <div id="otpCodeRow" class="hidden">
+          <label class="block text-xs font-medium text-gray-700 mb-1" for="otpCodeInput">6-digit OTP</label>
+          <input id="otpCodeInput" type="text" inputmode="numeric" maxlength="6" class="input text-sm tracking-widest font-mono" placeholder="123456">
+        </div>
+        <div class="flex gap-2">
+          <button id="btnSendOtp" type="button" class="btn-primary text-sm">Send OTP</button>
+          <button id="btnVerifyOtp" type="button" class="hidden btn-primary text-sm">Verify &amp; Continue</button>
+        </div>
+      </div>
+
       <p id="authMsg" class="text-xs min-h-[1.2rem]"></p>
     </div>
   </div>
 </main>
 
 <footer class="border-t border-gray-200 bg-white mt-auto py-6">
-  <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+  <div class="max-w-5xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
     <div>&copy; 2026 RecordMate &bull; Permitted Campus Record Assistance</div>
     <div class="flex flex-wrap justify-center gap-4">
       <a href="#how" class="hover:text-orange-600">How it works</a>
@@ -172,8 +226,14 @@ const btnGoogle = el('btnGoogle');
 const btnEmailSubmit = el('btnEmailSubmit');
 const tabSignIn = el('tabSignIn');
 const tabSignUp = el('tabSignUp');
+const tabOtp = el('tabOtp');
 const nameField = el('nameField');
-let isSignUp = false;
+const emailAuthForm = el('emailAuthForm');
+const otpAuthBox = el('otpAuthBox');
+let mode = 'signin'; // 'signin' | 'signup' | 'otp'
+let otpChannel = 'email'; // 'email' | 'phone'
+
+initPwaInstall('btnInstallApp', 'iosInstallTip');
 
 function setMsg(text, type = 'error') {
   msg.textContent = text;
@@ -203,18 +263,44 @@ function friendlyError(err) {
   return (err && err.message) || 'Sign-in failed. Please try again.';
 }
 
-function setMode(signUp) {
-  isSignUp = signUp;
-  tabSignIn.classList.toggle('active', !signUp);
-  tabSignUp.classList.toggle('active', signUp);
-  nameField.classList.toggle('hidden', !signUp);
-  btnEmailSubmit.textContent = signUp ? 'Create account' : 'Sign in';
-  el('authPassword').autocomplete = signUp ? 'new-password' : 'current-password';
+function setMode(nextMode) {
+  mode = nextMode;
+  tabSignIn.classList.toggle('active', nextMode === 'signin');
+  tabSignUp.classList.toggle('active', nextMode === 'signup');
+  tabOtp.classList.toggle('active', nextMode === 'otp');
+  emailAuthForm.classList.toggle('hidden', nextMode === 'otp');
+  otpAuthBox.classList.toggle('hidden', nextMode !== 'otp');
+  nameField.classList.toggle('hidden', nextMode !== 'signup');
+  btnEmailSubmit.textContent = nextMode === 'signup' ? 'Create account' : 'Sign in';
+  el('authPassword').autocomplete = nextMode === 'signup' ? 'new-password' : 'current-password';
   setMsg('');
 }
 
-tabSignIn.onclick = () => setMode(false);
-tabSignUp.onclick = () => setMode(true);
+function setOtpChannel(ch) {
+  otpChannel = ch;
+  el('otpChannelEmail').className =
+    ch === 'email'
+      ? 'flex-1 py-1.5 rounded-lg border border-orange-400 bg-orange-50 text-orange-700 font-semibold'
+      : 'flex-1 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-600 font-semibold';
+  el('otpChannelPhone').className =
+    ch === 'phone'
+      ? 'flex-1 py-1.5 rounded-lg border border-orange-400 bg-orange-50 text-orange-700 font-semibold'
+      : 'flex-1 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-600 font-semibold';
+  el('otpTargetLabel').textContent = ch === 'email' ? 'Email address' : '10-digit Indian mobile number';
+  el('otpTarget').type = ch === 'email' ? 'email' : 'tel';
+  el('otpTarget').placeholder = ch === 'email' ? 'you@gmail.com' : '9876543210';
+  el('otpTarget').value = '';
+  el('otpCodeRow').classList.add('hidden');
+  el('btnVerifyOtp').classList.add('hidden');
+  el('btnSendOtp').classList.remove('hidden');
+  setMsg('');
+}
+
+tabSignIn.onclick = () => setMode('signin');
+tabSignUp.onclick = () => setMode('signup');
+tabOtp.onclick = () => setMode('otp');
+el('otpChannelEmail').onclick = () => setOtpChannel('email');
+el('otpChannelPhone').onclick = () => setOtpChannel('phone');
 
 const fbApp = initializeApp(window.FIREBASE_CONFIG);
 const fbAuth = getAuth(fbApp);
@@ -225,7 +311,7 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 async function exchangeAndRedirect(fbUser, customName = '') {
   setMsg('Signing into RecordMate...', 'success');
   const idToken = await fbUser.getIdToken();
-  const r = await firebaseLogin(idToken, customName || fbUser.displayName || '');
+  const r = await firebaseLogin(idToken, customName || fbUser.displayName || '', authTerms.checked);
   if (r && r.ok) {
     window.location.href = '/dashboard.html';
   } else {
@@ -255,7 +341,7 @@ async function init() {
 
 btnGoogle.onclick = async () => {
   if (!authTerms.checked) {
-    setMsg('Please agree to the Terms & permitted use first.');
+    setMsg('Please tick "I Agree to Terms & Safety Rules" first.');
     return;
   }
   btnGoogle.disabled = true;
@@ -274,10 +360,10 @@ btnGoogle.onclick = async () => {
   }
 };
 
-el('emailAuthForm').onsubmit = async (e) => {
+emailAuthForm.onsubmit = async (e) => {
   e.preventDefault();
   if (!authTerms.checked) {
-    setMsg('Please agree to the Terms & permitted use first.');
+    setMsg('Please tick "I Agree to Terms & Safety Rules" first.');
     return;
   }
   const email = el('authEmail').value.trim();
@@ -288,7 +374,7 @@ el('emailAuthForm').onsubmit = async (e) => {
   btnEmailSubmit.disabled = true;
   setMsg('');
   try {
-    if (isSignUp) {
+    if (mode === 'signup') {
       const cred = await createUserWithEmailAndPassword(fbAuth, email, password);
       if (name) {
         await fbUpdateProfile(cred.user, { displayName: name });
@@ -302,6 +388,55 @@ el('emailAuthForm').onsubmit = async (e) => {
     setMsg(friendlyError(err));
   } finally {
     btnEmailSubmit.disabled = false;
+  }
+};
+
+el('btnSendOtp').onclick = async () => {
+  if (!authTerms.checked) {
+    setMsg('Please tick "I Agree to Terms & Safety Rules" first.');
+    return;
+  }
+  const target = el('otpTarget').value.trim();
+  if (!target) {
+    setMsg(otpChannel === 'email' ? 'Enter your email address.' : 'Enter your 10-digit mobile number.');
+    return;
+  }
+  el('btnSendOtp').disabled = true;
+  setMsg('');
+  const r = otpChannel === 'email' ? await requestOtp(target) : await requestPhoneOtp(target);
+  el('btnSendOtp').disabled = false;
+  if (r && r.ok) {
+    el('otpCodeRow').classList.remove('hidden');
+    el('btnVerifyOtp').classList.remove('hidden');
+    el('btnSendOtp').textContent = 'Resend OTP';
+    const devOtp = r.headers && r.headers.get && r.headers.get('X-Dev-OTP');
+    setMsg(devOtp ? `Dev OTP: ${devOtp}` : '6-digit OTP sent! Enter it below.', 'success');
+  } else {
+    setMsg((r && r.data && r.data.error) || 'Failed to send OTP');
+  }
+};
+
+el('btnVerifyOtp').onclick = async () => {
+  if (!authTerms.checked) {
+    setMsg('Please tick "I Agree to Terms & Safety Rules" first.');
+    return;
+  }
+  const target = el('otpTarget').value.trim();
+  const code = el('otpCodeInput').value.trim();
+  if (!target || !code) {
+    setMsg('Enter the 6-digit OTP.');
+    return;
+  }
+  el('btnVerifyOtp').disabled = true;
+  const r =
+    otpChannel === 'email'
+      ? await verifyOtp(target, code, authTerms.checked)
+      : await verifyPhoneOtp(target, code, authTerms.checked);
+  el('btnVerifyOtp').disabled = false;
+  if (r && r.ok) {
+    window.location.href = '/dashboard.html';
+  } else {
+    setMsg((r && r.data && r.data.error) || 'Invalid OTP');
   }
 };
 

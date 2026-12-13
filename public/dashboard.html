@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RecordMate</title>
+<meta name="theme-color" content="#F97316">
+<link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/assets/logo-mark.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="/assets/theme.css">
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -19,7 +22,7 @@
   .input:focus{border-color:#F97316;box-shadow:0 0 0 3px rgba(249,115,22,0.15);}
   .badge{display:inline-block;padding:.15rem .6rem;border-radius:999px;font-size:.75rem;font-weight:600;}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40;}
-  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:450px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
+  .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:1.5rem;width:92%;max-width:460px;max-height:92vh;overflow-y:auto;z-index:50;box-shadow:0 20px 40px -10px rgba(0,0,0,.15);}
   .chip{border:1px solid #e5e7eb;background:#fff;color:#4b5563;border-radius:999px;padding:.35rem .85rem;font-size:.75rem;font-weight:600;white-space:nowrap;}
   .chip.active{background:#F97316;color:#fff;border-color:#F97316;}
   .nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;flex:1;padding:.5rem .25rem;font-size:.7rem;font-weight:600;color:#6b7280;}
@@ -31,25 +34,38 @@
 
 <!-- Top Header -->
 <nav class="border-b border-gray-200 bg-white sticky top-0 z-30">
-  <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
     <a href="/dashboard.html" class="flex items-center gap-2">
       <img src="/assets/logo-mark.png" alt="RecordMate" class="h-8 w-8 object-contain">
       <span class="font-bold text-xl tracking-tight text-gray-900">Record<span class="text-orange-500">Mate</span></span>
     </a>
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-2">
+      <button id="btnInstallAppDash" type="button" class="hidden border border-orange-300 bg-orange-50 text-orange-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg hover:bg-orange-100">Install App</button>
       <a id="navAdmin" href="/admin.html" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-700 hover:border-orange-400">Admin</a>
       <button id="btnPostRequest" class="btn-primary text-xs sm:text-sm hidden">+ Post Request</button>
     </div>
+  </div>
+  <div id="iosInstallTipDash" class="hidden bg-orange-50 border-t border-orange-200 text-orange-900 text-xs px-4 py-2 text-center">
+    On iPhone/iPad Safari: tap <strong>Share</strong> then <strong>Add to Home Screen</strong>.
   </div>
 </nav>
 
 <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
   <!-- HOME TAB -->
   <section id="viewHome" class="space-y-4">
+    <!-- Verification Status Banner -->
+    <div id="homeVerifyBanner" class="hidden bg-orange-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div id="homeVerifyTitle" class="font-bold text-sm text-orange-900">Verify once (₹0) to unlock matching requests</div>
+        <p id="homeVerifySub" class="text-xs text-orange-800 mt-0.5">Complete Phone OTP + Live Selfie holding your Masked/College ID &amp; 4-digit code. Photo is deleted right after Admin approval.</p>
+      </div>
+      <button type="button" onclick="switchNav('profile')" class="btn-primary text-xs shrink-0">Verify now</button>
+    </div>
+
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Available Requests</h1>
-        <p class="text-xs text-gray-500">Accept a permitted record request &bull; get paid directly via UPI at handover.</p>
+        <p class="text-xs text-gray-500">Silent same-gender match &bull; Anonymous IDs only &bull; Daytime Safe Zones (9 AM&ndash;6 PM).</p>
       </div>
       <span id="homeCount" class="text-xs font-medium text-gray-500"></span>
     </div>
@@ -66,9 +82,9 @@
       <p class="text-sm text-gray-500">Loading requests...</p>
     </div>
     <div id="homeEmpty" class="hidden surface border border-gray-200 rounded-xl text-center py-10 px-4">
-      <p class="text-sm font-medium text-gray-700 mb-1">No open requests right now</p>
-      <p class="text-xs text-gray-500 mb-4">Post your own request or check back shortly.</p>
-      <button type="button" onclick="openCreateModal()" class="btn-primary text-sm">+ Post Request</button>
+      <p id="homeEmptyTitle" class="text-sm font-medium text-gray-700 mb-1">No open requests right now</p>
+      <p id="homeEmptySub" class="text-xs text-gray-500 mb-4">Post your own request or enable Push Alerts for new matches.</p>
+      <button id="homeEmptyBtn" type="button" onclick="openCreateModal()" class="btn-primary text-sm">+ Post Request</button>
     </div>
   </section>
 
@@ -144,32 +160,86 @@
   <!-- PROFILE TAB -->
   <section id="viewProfile" class="hidden max-w-xl mx-auto space-y-5">
     <div>
-      <h1 class="text-xl font-bold text-gray-900">Profile &amp; Settings</h1>
-      <p class="text-xs text-gray-500">Manage your display name, theme, and UPI ID for receiving direct payments.</p>
+      <h1 class="text-xl font-bold text-gray-900">Profile, Verification &amp; Safety</h1>
+      <p class="text-xs text-gray-500">Your anonymous ID is shown to peers &mdash; your name, phone, and gender are never exposed.</p>
     </div>
 
-    <form id="profileForm" class="card space-y-4">
+    <!-- Identity & Verification Card -->
+    <div class="card space-y-4">
       <div class="flex items-center justify-between border-b border-gray-100 pb-3">
         <div>
-          <div id="profNameHeading" class="font-bold text-gray-900">--</div>
-          <div id="profRoleBadge" class="text-xs text-gray-500">Member</div>
+          <div id="profNameHeading" class="font-bold text-gray-900">User #--</div>
+          <div id="profRoleBadge" class="text-xs text-gray-500">Anonymous peer token</div>
         </div>
-        <span class="badge bg-orange-100 text-orange-800">Active</span>
+        <span id="profVerifBadge" class="badge bg-gray-100 text-gray-700">UNVERIFIED</span>
       </div>
 
+      <!-- Phone Verification -->
+      <div class="surface border border-gray-200 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold text-gray-800">Step 1: Phone OTP Verification (₹0)</div>
+          <span id="profPhoneBadge" class="badge bg-gray-100 text-gray-600 text-[10px]">Not verified</span>
+        </div>
+        <div id="phoneVerifyForm" class="space-y-2">
+          <div class="flex gap-2">
+            <input id="profPhoneInput" type="tel" class="input text-sm" placeholder="10-digit mobile (e.g. 9876543210)" maxlength="14">
+            <button id="btnSendPhoneOtp" type="button" class="btn-primary text-xs shrink-0">Send OTP</button>
+          </div>
+          <div id="phoneOtpVerifyRow" class="hidden flex gap-2">
+            <input id="profPhoneOtpCode" type="text" inputmode="numeric" maxlength="6" class="input text-sm font-mono tracking-widest" placeholder="6-digit OTP">
+            <button id="btnConfirmPhoneOtp" type="button" class="btn-primary text-xs shrink-0">Verify</button>
+          </div>
+          <div id="recaptcha-container"></div>
+          <p id="phoneVerifyMsg" class="text-[11px] min-h-[1rem]"></p>
+        </div>
+      </div>
+
+      <!-- Live Camera ID Capture -->
+      <div class="surface border border-gray-200 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold text-gray-800">Step 2: Live Camera ID + 4-Digit Code</div>
+          <span id="profSelfieStatusBadge" class="badge bg-gray-100 text-gray-600 text-[10px]">Required</span>
+        </div>
+        <p id="verifNoteBox" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
+        <div id="verifControls" class="space-y-2.5">
+          <p class="text-xs text-gray-600">Hold your <strong>Masked / College ID</strong> beside the random 4-digit code below using your front camera. Photo is <strong>deleted immediately</strong> after Admin approves.</p>
+          <button id="btnGenVerifCode" type="button" class="w-full border border-orange-300 bg-orange-50 text-orange-700 font-semibold rounded-lg py-2 text-xs hover:bg-orange-100">
+            Generate 4-digit verification code
+          </button>
+          <div id="verifCodeDisplayBox" class="hidden bg-white border border-orange-300 rounded-xl p-3 text-center space-y-2">
+            <div class="text-[11px] text-gray-500 uppercase tracking-wider font-semibold">Show this code with your ID</div>
+            <div id="verifCodeDigits" class="text-3xl font-mono font-bold text-orange-600 tracking-[0.25em]">----</div>
+            <label class="block btn-primary text-xs py-2.5 cursor-pointer text-center">
+              <input id="verifSelfieInput" type="file" accept="image/*" capture="user" class="hidden">
+              <span>Take Live Camera Selfie + ID</span>
+            </label>
+          </div>
+          <p id="verifMsg" class="text-[11px] min-h-[1rem]"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Push Notifications Card -->
+    <div class="card flex items-center justify-between gap-3">
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="profDisplayName">Display name</label>
-        <input id="profDisplayName" type="text" class="input" minlength="2" maxlength="50" required>
-        <p class="text-[11px] text-gray-400 mt-1">Shown to order participants instead of your email.</p>
+        <div class="font-semibold text-sm text-gray-900">Instant Alerts (Push + Email)</div>
+        <div id="pushStatusText" class="text-xs text-gray-500">Get notified for matched orders, messages &amp; 12h/2h deadlines.</div>
       </div>
+      <button id="btnEnablePush" type="button" class="px-3.5 py-2 rounded-lg border border-orange-300 bg-orange-50 text-xs font-semibold text-orange-700 hover:bg-orange-100 shrink-0">
+        Enable Alerts
+      </button>
+    </div>
 
+    <!-- Payout Settings Form -->
+    <form id="profileForm" class="card space-y-4">
+      <div class="font-semibold text-sm text-gray-900 border-b border-gray-100 pb-2">Payout &amp; Campus Details</div>
       <div>
         <label class="block text-xs font-medium text-gray-600 mb-1" for="profCampus">Campus / College (optional)</label>
         <input id="profCampus" type="text" class="input" maxlength="80" placeholder="e.g. Main Engineering Campus">
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="profPayoutName">Account holder / UPI name</label>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="profPayoutName">Account holder / UPI name (private)</label>
         <input id="profPayoutName" type="text" class="input" maxlength="80" placeholder="Name on your UPI / Bank account">
       </div>
 
@@ -179,7 +249,7 @@
           <span id="profUpiBadge" class="text-[11px] font-semibold"></span>
         </div>
         <input id="profUpi" type="text" class="input" maxlength="80" placeholder="yourname@oksbi">
-        <p class="text-[11px] text-gray-400 mt-1">Easiest way to receive your 88% payout automatically via Cashfree Payouts.</p>
+        <p class="text-[11px] text-gray-400 mt-1">Used strictly by Cashfree Payouts for your 88% earnings; never shown to peers.</p>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -246,7 +316,7 @@
   </div>
 </nav>
 
-<!-- Create Request Modal (with Page Count + Fair Price Calculator ₹3-₹5/page) -->
+<!-- Create Request Modal -->
 <div id="createModalOverlay" class="overlay hidden" onclick="closeCreateModal()"></div>
 <div id="createModal" class="modal hidden">
   <h3 class="font-bold text-lg mb-4">Post a new request</h3>
@@ -280,7 +350,7 @@
     </div>
     <div class="surface border border-gray-200 rounded-xl p-3 space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <label class="text-xs font-semibold text-gray-700" for="crAmount">Worker payment (₹)</label>
+        <label class="text-xs font-semibold text-gray-700" for="crAmount">Order amount (₹)</label>
         <span id="crFairRange" class="text-[11px] font-medium text-orange-600">Min ₹60 &bull; Fair ₹60&ndash;₹100</span>
       </div>
       <div class="flex gap-1.5">
@@ -289,7 +359,7 @@
         <button type="button" onclick="applyRate(5)" class="chip text-[11px]">₹5/pg</button>
       </div>
       <input id="crAmount" type="number" class="input" value="80" min="15" step="1" required>
-      <p id="crFeePreview" class="text-[11px] text-gray-500">Paid directly to worker via UPI at handover &bull; +₹10 flat booking fee to lock order.</p>
+      <p id="crFeePreview" class="text-[11px] text-gray-500">Worker receives 88% via Cashfree Payouts.</p>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
@@ -297,18 +367,21 @@
         <input id="crDeadline" type="datetime-local" class="input" required>
       </div>
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1" for="crSpot">Campus handover spot</label>
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="crSpot">Daytime Safe Zone (9 AM&ndash;6 PM)</label>
         <select id="crSpot" class="input">
-          <option value="MAIN_GATE">Main Gate</option>
-          <option value="LIBRARY">Library</option>
-          <option value="CANTEEN">Canteen</option>
-          <option value="DEPT_LOBBY">Department Lobby</option>
+          <option value="MAIN_GATE">Main Gate (9 AM&ndash;6 PM)</option>
+          <option value="LIBRARY">Library (9 AM&ndash;6 PM)</option>
+          <option value="CANTEEN">Canteen (9 AM&ndash;6 PM)</option>
+          <option value="DEPT_LOBBY">Dept Lobby (9 AM&ndash;6 PM)</option>
         </select>
       </div>
     </div>
-    <div class="flex items-start gap-2 pt-1">
-      <input type="checkbox" id="crTerms" class="mt-0.5" required>
-      <label class="text-xs text-gray-600" for="crTerms">I confirm this is a permitted record-related service and not assessed academic work to be submitted as my own.</label>
+    <!-- Mandatory UNTICKED clickwrap checkbox -->
+    <div class="flex items-start gap-2 pt-1 bg-orange-50 border border-orange-200 rounded-lg p-2.5">
+      <input type="checkbox" id="crTerms" class="mt-0.5 h-4 w-4 accent-orange-500" required>
+      <label class="text-xs text-gray-700 leading-snug" for="crTerms">
+        <strong>I Agree to Terms &amp; Safety Rules</strong> &mdash; permitted record assistance only, and handover only at daytime campus Safe Zones (9 AM&ndash;6 PM).
+      </label>
     </div>
     <div class="flex gap-2">
       <button type="button" onclick="closeCreateModal()" class="flex-1 border border-gray-300 rounded-lg py-2 text-sm text-gray-700 hover:bg-gray-50">Cancel</button>
@@ -320,15 +393,24 @@
 
 <script src="/js/config.js"></script>
 <script src="/_shared.js"></script>
-<script>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth, RecaptchaVerifier, signInWithPhoneNumber } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
 const el = (id) => document.getElementById(id);
 let currentUser = null;
 let currentNav = 'home';
 let selectedCategory = 'ALL';
 let cachedOpenOrders = [];
+let verificationRequired = false;
+let fbPhoneConfirmation = null;
+let phoneOtpMode = 'worker'; // 'firebase' | 'worker'
+
+initPwaInstall('btnInstallAppDash', 'iosInstallTipDash');
 
 function defaultDeadlineLocal() {
   const dt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+  dt.setHours(15, 0, 0, 0);
   const offset = dt.getTimezoneOffset() * 60000;
   return new Date(dt.getTime() - offset).toISOString().slice(0, 16);
 }
@@ -346,7 +428,7 @@ function updateFairCalculator(autoFill = false) {
   }
   const amt = Number(el('crAmount').value || 0);
   const fee = Math.round(amt * 0.12);
-  el('crFeePreview').textContent = `Floor ₹${minFloor} • Worker receives ${money(amt - fee)} (after 12% platform fee ${money(fee)}).`;
+  el('crFeePreview').textContent = `Floor ₹${minFloor} • Helper receives ${money(amt - fee)} (after 12% platform fee ${money(fee)}).`;
 }
 
 window.applyRate = (rate) => {
@@ -390,6 +472,137 @@ async function init() {
 
   fillProfileForm();
 
+  el('btnEnablePush').onclick = async () => {
+    el('btnEnablePush').disabled = true;
+    const r = await enableWebPushAlerts();
+    el('btnEnablePush').disabled = false;
+    if (r && r.ok) {
+      el('btnEnablePush').textContent = 'Alerts Active';
+      el('pushStatusText').textContent = 'Web Push + Email alerts enabled on this device.';
+    } else {
+      alert((r && r.error) || 'Could not enable push notifications');
+    }
+  };
+
+  el('btnSendPhoneOtp').onclick = async () => {
+    const rawPhone = el('profPhoneInput').value.trim();
+    const digits = rawPhone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent = 'Enter a valid 10-digit Indian mobile number.';
+      return;
+    }
+    const e164 = `+91${digits}`;
+    el('btnSendPhoneOtp').disabled = true;
+    el('phoneVerifyMsg').className = 'text-[11px] text-gray-600 min-h-[1rem]';
+    el('phoneVerifyMsg').textContent = 'Sending OTP...';
+
+    // Try Worker Phone OTP first if SMS configured, else Firebase Phone Auth
+    const wr = await requestPhoneOtp(e164);
+    if (wr && wr.ok) {
+      phoneOtpMode = 'worker';
+      el('btnSendPhoneOtp').disabled = false;
+      el('phoneOtpVerifyRow').classList.remove('hidden');
+      const devOtp = wr.headers && wr.headers.get && wr.headers.get('X-Dev-OTP');
+      el('phoneVerifyMsg').className = 'text-[11px] text-green-700 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent = devOtp ? `Dev OTP: ${devOtp}` : '6-digit SMS OTP sent.';
+      return;
+    }
+
+    try {
+      const fbApp = initializeApp(window.FIREBASE_CONFIG, 'phone-verify');
+      const fbAuth = getAuth(fbApp);
+      if (!window._rmRecaptcha) {
+        window._rmRecaptcha = new RecaptchaVerifier(fbAuth, 'recaptcha-container', { size: 'invisible' });
+      }
+      fbPhoneConfirmation = await signInWithPhoneNumber(fbAuth, e164, window._rmRecaptcha);
+      phoneOtpMode = 'firebase';
+      el('phoneOtpVerifyRow').classList.remove('hidden');
+      el('phoneVerifyMsg').className = 'text-[11px] text-green-700 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent = 'SMS OTP sent! Enter the 6-digit code below.';
+    } catch (err) {
+      el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent =
+        (err && err.message) || (wr && wr.data && wr.data.error) || 'Phone OTP could not be sent.';
+    } finally {
+      el('btnSendPhoneOtp').disabled = false;
+    }
+  };
+
+  el('btnConfirmPhoneOtp').onclick = async () => {
+    const code = el('profPhoneOtpCode').value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent = 'Enter the 6-digit OTP.';
+      return;
+    }
+    el('btnConfirmPhoneOtp').disabled = true;
+    try {
+      if (phoneOtpMode === 'firebase' && fbPhoneConfirmation) {
+        const cred = await fbPhoneConfirmation.confirm(code);
+        const idToken = await cred.user.getIdToken();
+        const r = await verifyPhoneFirebase(idToken);
+        if (r && r.ok && r.data && r.data.user) {
+          currentUser = r.data.user;
+          fillProfileForm();
+          el('phoneVerifyMsg').className = 'text-[11px] text-green-700 font-medium min-h-[1rem]';
+          el('phoneVerifyMsg').textContent = 'Phone verified!';
+        } else {
+          el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+          el('phoneVerifyMsg').textContent = (r && r.data && r.data.error) || 'Phone verification failed';
+        }
+      } else {
+        const rawPhone = el('profPhoneInput').value.trim();
+        const r = await verifyPhoneOtp(rawPhone, code);
+        if (r && r.ok && r.data && r.data.user) {
+          currentUser = r.data.user;
+          fillProfileForm();
+          el('phoneVerifyMsg').className = 'text-[11px] text-green-700 font-medium min-h-[1rem]';
+          el('phoneVerifyMsg').textContent = 'Phone verified!';
+        } else {
+          el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+          el('phoneVerifyMsg').textContent = (r && r.data && r.data.error) || 'Invalid OTP';
+        }
+      }
+    } catch (err) {
+      el('phoneVerifyMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('phoneVerifyMsg').textContent = (err && err.message) || 'Invalid OTP';
+    } finally {
+      el('btnConfirmPhoneOtp').disabled = false;
+    }
+  };
+
+  el('btnGenVerifCode').onclick = async () => {
+    el('btnGenVerifCode').disabled = true;
+    const r = await getVerificationChallenge();
+    el('btnGenVerifCode').disabled = false;
+    if (r && r.ok && r.data && r.data.code) {
+      el('verifCodeDigits').textContent = r.data.code;
+      el('verifCodeDisplayBox').classList.remove('hidden');
+      el('verifMsg').textContent = '';
+    } else {
+      el('verifMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('verifMsg').textContent = (r && r.data && r.data.error) || 'Could not generate code';
+    }
+  };
+
+  el('verifSelfieInput').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    el('verifMsg').className = 'text-[11px] text-orange-700 min-h-[1rem]';
+    el('verifMsg').textContent = 'Compressing & uploading selfie securely to private R2...';
+    const r = await submitVerificationPhoto(f);
+    if (r && r.ok && r.data && r.data.user) {
+      currentUser = r.data.user;
+      fillProfileForm();
+      el('verifMsg').className = 'text-[11px] text-green-700 font-medium min-h-[1rem]';
+      el('verifMsg').textContent = 'Submitted! Admin will review & immediately delete the photo from storage.';
+    } else {
+      el('verifMsg').className = 'text-[11px] text-red-600 min-h-[1rem]';
+      el('verifMsg').textContent = (r && r.data && r.data.error) || 'Upload failed';
+    }
+  });
+
   el('profileForm').onsubmit = async (e) => {
     e.preventDefault();
     const btn = el('profSave');
@@ -397,7 +610,6 @@ async function init() {
     btn.textContent = 'Saving...';
     el('profMsg').textContent = '';
     const r = await updateProfile({
-      display_name: el('profDisplayName').value.trim(),
       campus_name: el('profCampus').value.trim(),
       payout_name: el('profPayoutName').value.trim(),
       payout_upi_id: el('profUpi').value.trim(),
@@ -419,6 +631,10 @@ async function init() {
 
   el('createForm').onsubmit = async (e) => {
     e.preventDefault();
+    if (!el('crTerms').checked) {
+      el('crMsg').textContent = 'Please tick "I Agree to Terms & Safety Rules" first.';
+      return;
+    }
     const btn = el('crSubmit');
     btn.disabled = true;
     btn.textContent = 'Creating...';
@@ -432,6 +648,7 @@ async function init() {
       amount_inr: Number(el('crAmount').value),
       handover_spot: el('crSpot').value,
       deadline_at: new Date(el('crDeadline').value).getTime(),
+      terms_accepted: true,
     };
     const r = await createOrder(order);
     btn.disabled = false;
@@ -457,14 +674,78 @@ function updateThemeButton() {
 
 function fillProfileForm() {
   if (!currentUser) return;
-  el('profNameHeading').textContent = currentUser.display_name || 'Student';
-  el('profRoleBadge').textContent = currentUser.role === 'ADMIN' ? 'Administrator' : 'Student Member';
-  el('profDisplayName').value = currentUser.display_name || '';
+  el('profNameHeading').textContent = currentUser.anon_tag || currentUser.display_name || 'User #100';
+  el('profRoleBadge').textContent =
+    currentUser.role === 'ADMIN' ? 'Administrator' : `Anonymous peer token (${currentUser.anon_tag || 'User #100'})`;
   el('profCampus').value = currentUser.campus_name || '';
   el('profPayoutName').value = currentUser.payout_name || '';
   el('profUpi').value = currentUser.payout_upi_id || currentUser.payout_upi || '';
   el('profBankAcc').value = currentUser.payout_bank_account || '';
   el('profIfsc').value = currentUser.payout_ifsc || '';
+
+  const vs = currentUser.verification_status || 'UNVERIFIED';
+  const vBadge = el('profVerifBadge');
+  vBadge.textContent = vs;
+  vBadge.className =
+    'badge ' +
+    (vs === 'VERIFIED'
+      ? 'bg-green-100 text-green-800'
+      : vs === 'PENDING'
+      ? 'bg-yellow-100 text-yellow-800'
+      : vs === 'REJECTED'
+      ? 'bg-red-100 text-red-800'
+      : 'bg-gray-100 text-gray-700');
+
+  el('profPhoneBadge').textContent = currentUser.phone_verified
+    ? `Verified (${currentUser.phone_masked || 'Mobile'})`
+    : 'Not verified';
+  el('profPhoneBadge').className =
+    'badge text-[10px] ' + (currentUser.phone_verified ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600');
+  if (currentUser.phone_verified) {
+    el('phoneVerifyForm').classList.add('hidden');
+  } else {
+    el('phoneVerifyForm').classList.remove('hidden');
+  }
+
+  el('profSelfieStatusBadge').textContent = vs;
+  el('profSelfieStatusBadge').className =
+    'badge text-[10px] ' +
+    (vs === 'VERIFIED'
+      ? 'bg-green-100 text-green-800'
+      : vs === 'PENDING'
+      ? 'bg-yellow-100 text-yellow-800'
+      : vs === 'REJECTED'
+      ? 'bg-red-100 text-red-800'
+      : 'bg-gray-100 text-gray-600');
+
+  if (currentUser.verif_note && vs === 'REJECTED') {
+    el('verifNoteBox').classList.remove('hidden');
+    el('verifNoteBox').textContent = currentUser.verif_note;
+  } else {
+    el('verifNoteBox').classList.add('hidden');
+  }
+
+  if (vs === 'VERIFIED' || vs === 'PENDING') {
+    el('verifControls').classList.add('hidden');
+  } else {
+    el('verifControls').classList.remove('hidden');
+  }
+
+  // Home verification banner
+  const banner = el('homeVerifyBanner');
+  if (vs !== 'VERIFIED' && currentUser.role !== 'ADMIN') {
+    banner.classList.remove('hidden');
+    if (vs === 'PENDING') {
+      el('homeVerifyTitle').textContent = 'Verification under Admin review';
+      el('homeVerifySub').textContent = 'Once approved, matching requests open up and your selfie photo is permanently deleted.';
+    } else if (vs === 'REJECTED') {
+      el('homeVerifyTitle').textContent = 'Verification needs retake';
+      el('homeVerifySub').textContent = currentUser.verif_note || 'Please retake your live camera selfie with ID & 4-digit code.';
+    }
+  } else {
+    banner.classList.add('hidden');
+  }
+
   const upiBadge = el('profUpiBadge');
   if (upiBadge) {
     if (currentUser.payout_upi_id || currentUser.payout_upi || (currentUser.payout_bank_account && currentUser.payout_ifsc)) {
@@ -492,7 +773,9 @@ window.switchNav = (tab) => {
 };
 
 async function loadHome() {
-  cachedOpenOrders = await listOrders();
+  const r = await api('/api/orders');
+  cachedOpenOrders = r && r.ok && r.data ? (r.data.orders || []) : [];
+  verificationRequired = Boolean(r && r.data && r.data.verification_required);
   renderHomeOrders();
 }
 
@@ -507,6 +790,17 @@ function renderHomeOrders() {
   list.innerHTML = '';
   if (!filtered.length) {
     el('homeEmpty').classList.remove('hidden');
+    if (verificationRequired) {
+      el('homeEmptyTitle').textContent = 'Verification required to view matched requests';
+      el('homeEmptySub').textContent = 'Verify Phone + Live Camera ID Selfie in Profile first.';
+      el('homeEmptyBtn').textContent = 'Go to Verification';
+      el('homeEmptyBtn').onclick = () => switchNav('profile');
+    } else {
+      el('homeEmptyTitle').textContent = 'No open matched requests right now';
+      el('homeEmptySub').textContent = 'Post your own request or enable Push Alerts for new matches.';
+      el('homeEmptyBtn').textContent = '+ Post Request';
+      el('homeEmptyBtn').onclick = openCreateModal;
+    }
     return;
   }
   el('homeEmpty').classList.add('hidden');
@@ -519,14 +813,14 @@ function renderHomeOrders() {
           <div class="flex flex-wrap gap-1.5 items-center mb-1.5">
             <span class="badge text-gray-700 bg-gray-100">${escapeHtml(catLabel(o.category))}</span>
             <span class="text-xs text-gray-500">${Number(o.page_count || 5)}p${Number(o.diagram_count || 0) ? ` + ${Number(o.diagram_count)}d` : ''}</span>
-            <span class="text-xs text-gray-500">&bull; ${escapeHtml(spotLabel(o.handover_spot))}</span>
-            ${Number(o.booking_paid || 0) === 1 ? '<span class="badge bg-green-100 text-green-800 text-[10px]">Booking Paid</span>' : ''}
+            <span class="text-xs text-gray-500">&bull; ${escapeHtml(spotLabel(o.handover_spot))} (9 AM&ndash;6 PM)</span>
+            <span class="badge bg-gray-100 text-gray-600 text-[10px]">${escapeHtml(o.customer_name || 'User #100')}</span>
           </div>
           <div class="font-semibold text-gray-900">${escapeHtml(o.title)}</div>
           <div class="text-sm text-gray-600 mt-1 line-clamp-2">${escapeHtml(o.description)}</div>
         </div>
         <div class="text-right shrink-0">
-          <div class="font-bold text-gray-900 text-base">${money(o.amount_inr)}</div>
+          <div class="font-bold text-gray-900 text-base">${money(o.worker_payout || o.amount_inr)}</div>
           <div class="text-[11px] text-gray-500">due ${relativeTime(o.deadline_at)}</div>
         </div>
       </div>
@@ -570,7 +864,7 @@ async function loadOrders() {
     const roleBadge = meIsCustomer
       ? '<span class="badge text-blue-700 bg-blue-100 text-[10px]">You (customer)</span>'
       : o.worker_id === currentUser.id
-      ? '<span class="badge text-indigo-700 bg-indigo-100 text-[10px]">You (worker)</span>'
+      ? '<span class="badge text-indigo-700 bg-indigo-100 text-[10px]">You (helper)</span>'
       : '';
     card.innerHTML = `
       <div class="flex justify-between items-start mb-1.5">
@@ -625,7 +919,7 @@ async function loadWallet() {
       </div>
       <div class="text-right shrink-0">
         <div class="font-bold text-sm ${isIn ? 'text-green-700' : 'text-gray-900'}">${isIn ? '+' : '-'}${money(t.net_inr)}</div>
-        <div class="text-[11px] text-gray-400">${isIn ? `After ${money(t.platform_fee)} fee` : 'Escrow order payment'}</div>
+        <div class="text-[11px] text-gray-400">${isIn ? `After ${money(t.platform_fee)} fee` : 'Verified order payment'}</div>
       </div>
     `;
     list.appendChild(row);
@@ -641,21 +935,28 @@ window.appAccept = async (id) => {
   }
 };
 
-function openCreateModal() {
+window.openCreateModal = () => {
+  if (currentUser && currentUser.verification_status !== 'VERIFIED') {
+    alert('Complete Phone & Live Camera ID verification in Profile before posting a request.');
+    window.switchNav('profile');
+    return;
+  }
   el('createModalOverlay').classList.remove('hidden');
   el('createModal').classList.remove('hidden');
   el('crTitle').focus();
-}
-function closeCreateModal() {
+};
+
+window.closeCreateModal = () => {
   el('createModalOverlay').classList.add('hidden');
   el('createModal').classList.add('hidden');
   el('crMsg').textContent = '';
   el('createForm').reset();
+  el('crTerms').checked = false;
   el('crPages').value = 20;
   el('crDiagrams').value = 0;
   el('crDeadline').value = defaultDeadlineLocal();
   updateFairCalculator(true);
-}
+};
 
 init();
 </script>

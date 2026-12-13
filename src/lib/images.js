@@ -1,5 +1,5 @@
-// R2 private image upload + authenticated proxy.
-// Bucket is PRIVATE; all access goes through this Worker with IDOR checks.
+// R2 private image upload + authenticated proxy + verification photo cleanup.
+// Bucket is PRIVATE; all access goes through this Worker with strict IDOR/admin checks.
 const MAX_BYTES = 1 * 1024 * 1024; // 1 MB
 
 export function validateImage(data) {
@@ -58,10 +58,36 @@ export async function uploadImage(env, orderId, data, fileName) {
   return { key, contentType: check.kind, size: data.byteLength };
 }
 
+export async function uploadVerificationImage(env, userId, data, fileName) {
+  const check = validateImage(data, fileName);
+  if (!check.ok) {
+    const err = new Error(check.error);
+    err.status = 400;
+    throw err;
+  }
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  const key = `verifications/${userId}/${rand}.${check.ext}`;
+  await env.BUCKET.put(key, data, {
+    httpMetadata: { contentType: check.kind },
+    customMetadata: { userId, kind: 'verification', uploadedAt: String(Date.now()) },
+  });
+  return { key, contentType: check.kind, size: data.byteLength };
+}
+
 export async function getImage(env, key) {
   const obj = await env.BUCKET.get(key);
   if (!obj) return null;
   return obj;
+}
+
+export async function deleteImage(env, key) {
+  if (!key || !env || !env.BUCKET) return false;
+  try {
+    await env.BUCKET.delete(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Parse orderId from key "images/<orderId>/<rand>.<ext>" safely

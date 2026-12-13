@@ -9,6 +9,8 @@
       window.API_BASE_URL = 'https://recordmate-api.adituitionofficial2.workers.dev';
     }
   }
+  window.VAPID_PUBLIC_KEY =
+    'BE8IL26TDmIwf3wZvaTvqNHh7aJ01_pAChh2ZcwdnjlULh88Ve65f4QNqi-zRobNuBBcKzaQe7TiszNKv_s_g6Q';
   window.FIREBASE_CONFIG = {
     apiKey: 'AIzaSyDmOJJX6Yl4gqTjoS5Yh22i3QouNgFuCwU',
     authDomain: 'proofly-ee1bd.firebaseapp.com',

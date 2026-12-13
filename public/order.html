@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Order &mdash; RecordMate</title>
+<meta name="theme-color" content="#F97316">
+<link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/assets/logo-mark.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="/assets/theme.css">
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -47,7 +50,20 @@
 </nav>
 
 <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
-  <a href="/dashboard.html" class="text-sm text-gray-500 mb-4 inline-block hover:text-orange-600">&larr; Back to workspace</a>
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <a href="/dashboard.html" class="text-sm text-gray-500 hover:text-orange-600">&larr; Back to workspace</a>
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btnShareWhatsApp" type="button" class="inline-flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+        Share Live Location on WhatsApp
+      </button>
+      <a href="tel:112" id="btnSos112" class="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-2 rounded-lg">
+        SOS &bull; Call 112
+      </a>
+    </div>
+  </div>
+  <div class="bg-orange-50 border border-orange-200 rounded-xl px-3.5 py-2.5 text-xs text-orange-900 mb-4 flex flex-wrap items-center justify-between gap-2">
+    <div><strong>Daytime Campus Safe Zone Only (9 AM &ndash; 6 PM):</strong> Meet strictly at Main Gate, Library, Canteen, or Dept Lobby during daytime hours. Never share personal phone numbers.</div>
+  </div>
   <div id="orderError" class="hidden bg-red-50 border border-red-200 text-red-800 text-sm p-3 rounded mb-4"></div>
 
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -64,7 +80,7 @@
           <div class="flex justify-between"><span class="text-gray-500">Total paid</span><span id="ordAmount" class="font-bold text-gray-900">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Platform fee (12%)</span><span id="ordFee" class="text-gray-500">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Worker payout (88%)</span><span id="ordWorkerPayout" class="font-semibold text-green-700">--</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">Handover spot</span><span id="ordSpot" class="font-medium">--</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">Daytime Safe Zone</span><span id="ordSpot" class="font-medium">--</span></div>
           <div class="flex justify-between"><span class="text-gray-500">Deadline</span><span id="ordDeadline" class="font-medium">--</span></div>
         </div>
         <div class="mt-3 pt-3 border-t border-gray-100 text-sm">
@@ -211,9 +227,39 @@ async function init() {
     window.location.href = '/';
     return;
   }
-  el('ordUser').textContent = currentUser.display_name;
+  el('ordUser').textContent = currentUser.anon_tag || currentUser.display_name;
   el('ordUser').classList.remove('hidden');
   el('btnLogout').onclick = logout;
+
+  const waBtn = el('btnShareWhatsApp');
+  if (waBtn) {
+    waBtn.onclick = () => {
+      const spotTxt = order ? `${spotLabel(order.handover_spot)} (9 AM–6 PM)` : 'Campus Safe Zone';
+      const baseText = `RecordMate Safe Handover (${spotTxt}) — Order #${String(orderId || '').slice(0, 6)}.`;
+      if (!navigator.geolocation) {
+        window.open(`https://wa.me/?text=${encodeURIComponent(baseText)}`, '_blank', 'noopener');
+        return;
+      }
+      waBtn.disabled = true;
+      waBtn.textContent = 'Getting GPS location...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          waBtn.disabled = false;
+          waBtn.textContent = 'Share Live Location on WhatsApp';
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
+          const msg = `${baseText} My live location: https://maps.google.com/?q=${lat},${lng}`;
+          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+        },
+        () => {
+          waBtn.disabled = false;
+          waBtn.textContent = 'Share Live Location on WhatsApp';
+          window.open(`https://wa.me/?text=${encodeURIComponent(baseText)}`, '_blank', 'noopener');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    };
+  }
 
   if (params.get('cf_order_id')) {
     await verifyPayment(orderId);
@@ -353,7 +399,7 @@ function render() {
   el('ordAmount').textContent = money(totalAmt);
   el('ordFee').textContent = money(feeAmt);
   el('ordWorkerPayout').textContent = money(workerNet);
-  el('ordSpot').textContent = spotLabel(order.handover_spot);
+  el('ordSpot').textContent = `${spotLabel(order.handover_spot)} (9 AM–6 PM)`;
   el('ordDeadline').textContent = relativeTime(order.deadline_at);
   el('ordCustomer').textContent = order.customer_name || (meIsCustomer ? 'You' : '--');
   el('ordWorker').textContent = order.worker_name || (meIsWorker ? 'You' : 'Not assigned yet');

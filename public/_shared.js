@@ -28,18 +28,68 @@ async function api(path, opts = {}) {
 }
 
 // ---------- Auth ----------
-async function firebaseLogin(idToken, displayName) {
+async function firebaseLogin(idToken, displayName, termsAccepted = false) {
   return api('/api/auth/firebase', {
     method: 'POST',
-    body: { id_token: idToken, display_name: displayName || '' },
+    body: { id_token: idToken, display_name: displayName || '', terms_accepted: Boolean(termsAccepted) },
     skipAuthRedirect: true,
   });
 }
 async function requestOtp(email) {
   return api('/api/auth/request-otp', { method: 'POST', body: { email }, skipAuthRedirect: true });
 }
-async function verifyOtp(email, otp) {
-  return api('/api/auth/verify-otp', { method: 'POST', body: { email, otp }, skipAuthRedirect: true });
+async function verifyOtp(email, otp, termsAccepted = false) {
+  return api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { email, otp, terms_accepted: Boolean(termsAccepted) },
+    skipAuthRedirect: true,
+  });
+}
+async function requestPhoneOtp(phone) {
+  return api('/api/auth/request-phone-otp', { method: 'POST', body: { phone }, skipAuthRedirect: true });
+}
+async function verifyPhoneOtp(phone, otp, termsAccepted = false) {
+  return api('/api/auth/verify-phone-otp', {
+    method: 'POST',
+    body: { phone, otp, terms_accepted: Boolean(termsAccepted) },
+    skipAuthRedirect: true,
+  });
+}
+async function verifyPhoneFirebase(idToken) {
+  return api('/api/profile/verify-phone-firebase', { method: 'POST', body: { id_token: idToken } });
+}
+async function getVerificationChallenge() {
+  return api('/api/verification/challenge', { method: 'POST' });
+}
+async function submitVerificationPhoto(file) {
+  const blob = await compressImage(file);
+  if (!blob) return { ok: false, error: 'Image compression failed' };
+  const arrayBuffer = await blob.arrayBuffer();
+  return api('/api/verification/submit', {
+    method: 'POST',
+    body: {
+      file_name: file.name || 'selfie.webp',
+      content_type: blob.type,
+      data: arrayBufferToBase64(arrayBuffer),
+    },
+  });
+}
+async function getAdminVerifications() {
+  return api('/api/admin/verifications');
+}
+async function decideVerification(userId, decision, gender, note = '') {
+  return api(`/api/admin/verifications/${encodeURIComponent(userId)}/decide`, {
+    method: 'POST',
+    body: { decision, gender, note },
+  });
+}
+async function fetchAdminVerificationImageUrl(userId) {
+  const res = await fetch(`${API_BASE}/api/admin/verifications/${encodeURIComponent(userId)}/image`, {
+    credentials: 'include',
+  });
+  if (!res.ok) throw new Error('Unable to load verification photo');
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 async function logout() {
   const r = await api('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
@@ -293,3 +343,103 @@ function toggleTheme() {
   return applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
 }
 applyTheme(getTheme());
+
+// ---------- PWA Service Worker + Install + Web Push ----------
+let _swRegistration = null;
+let _deferredInstallPrompt = null;
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean(window.navigator.standalone)
+  );
+}
+
+function isIosSafari() {
+  const ua = navigator.userAgent || '';
+  const iOS = /iPhone|iPad|iPod/i.test(ua);
+  const webkit = /WebKit/i.test(ua) && !/CriOS|FxiOS/i.test(ua);
+  return iOS && webkit;
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        _swRegistration = reg;
+      })
+      .catch(() => {});
+  });
+}
+
+function initPwaInstall(btnId, tipId) {
+  const btn = document.getElementById(btnId);
+  const tip = tipId ? document.getElementById(tipId) : null;
+  if (!btn || isStandaloneMode()) return;
+
+  if (isIosSafari()) {
+    btn.classList.remove('hidden');
+    btn.onclick = () => {
+      if (tip) tip.classList.toggle('hidden');
+      else alert('On iPhone/iPad: tap the Share button at the bottom of Safari, then tap "Add to Home Screen".');
+    };
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    _deferredInstallPrompt = e;
+    btn.classList.remove('hidden');
+    btn.onclick = async () => {
+      if (!_deferredInstallPrompt) return;
+      _deferredInstallPrompt.prompt();
+      try {
+        await _deferredInstallPrompt.userChoice;
+      } catch {}
+      _deferredInstallPrompt = null;
+      btn.classList.add('hidden');
+    };
+  });
+
+  window.addEventListener('appinstalled', () => {
+    btn.classList.add('hidden');
+    if (tip) tip.classList.add('hidden');
+  });
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+async function enableWebPushAlerts() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return { ok: false, error: 'Push notifications are not supported on this browser.' };
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    return { ok: false, error: 'Notification permission was denied.' };
+  }
+  const reg = _swRegistration || (await navigator.serviceWorker.ready);
+  let pubKey = window.VAPID_PUBLIC_KEY || '';
+  if (!pubKey) {
+    const r = await api('/api/push/vapid-public-key', { skipAuthRedirect: true });
+    pubKey = (r && r.data && r.data.publicKey) || '';
+  }
+  if (!pubKey) return { ok: false, error: 'Push key missing on server.' };
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(pubKey),
+    });
+  }
+  const res = await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
+  return res && res.ok ? { ok: true } : { ok: false, error: 'Could not save push subscription.' };
+}

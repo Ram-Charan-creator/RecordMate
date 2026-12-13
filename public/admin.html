@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin Dispute Desk &mdash; RecordMate</title>
+<meta name="theme-color" content="#F97316">
+<link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/assets/logo-mark.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="/assets/theme.css">
 <script>try{if(localStorage.getItem('rm_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -48,6 +51,15 @@
   <div id="admError" class="hidden bg-red-50 border border-red-200 text-red-800 text-sm p-3 rounded mb-4"></div>
 
   <div class="space-y-4">
+    <div class="card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Pending ID &amp; Gender Verifications (selfie deleted immediately on decision)</div>
+      </div>
+      <div id="admVerifs" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div class="text-sm text-gray-500">Loading pending verifications...</div>
+      </div>
+    </div>
+
     <div class="card overflow-x-auto">
       <table class="w-full text-left">
         <thead>
@@ -103,14 +115,53 @@ async function init() {
     el('admReports').innerHTML = '';
     return;
   }
-  el('admUser').textContent = currentUser.display_name;
+  el('admUser').textContent = currentUser.anon_tag || currentUser.display_name;
   el('admUser').classList.remove('hidden');
   await refreshAdmin();
   setInterval(refreshAdmin, 8000);
 }
 
 async function refreshAdmin() {
-  const r = await api('/api/admin/disputes');
+  const [r, vr] = await Promise.all([api('/api/admin/disputes'), getAdminVerifications()]);
+
+  const vBox = el('admVerifs');
+  if (vr && vr.ok && vr.data) {
+    const verifs = vr.data.verifications || [];
+    vBox.innerHTML = '';
+    if (!verifs.length) {
+      vBox.innerHTML = '<div class="text-sm text-gray-500 col-span-full">No pending verifications.</div>';
+    } else {
+      for (const v of verifs) {
+        const card = document.createElement('div');
+        card.className = 'card surface space-y-2.5';
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="font-bold text-sm text-gray-900">${escapeHtml(v.anon_tag)}</div>
+              <div class="text-xs text-gray-500">Code on ID/paper: <span class="font-mono font-bold text-orange-600 text-sm">${escapeHtml(v.verif_code)}</span> &bull; ${v.phone_verified ? 'Phone Verified' : 'Phone Unverified'}</div>
+            </div>
+            <span class="text-[11px] text-gray-400">${relativeTime(v.updated_at || v.created_at)}</span>
+          </div>
+          <div class="bg-white rounded-lg border border-gray-200 p-1 text-center">
+            <img id="vimg_${escapeHtml(v.id)}" class="max-h-56 mx-auto rounded object-contain" alt="Verification selfie">
+          </div>
+          <div class="flex gap-2">
+            <button onclick="appVerifyDecide('${escapeHtml(v.id)}','APPROVE','M')" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2 rounded-lg">Approve (M)</button>
+            <button onclick="appVerifyDecide('${escapeHtml(v.id)}','APPROVE','F')" class="flex-1 bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold py-2 rounded-lg">Approve (F)</button>
+            <button onclick="appVerifyDecide('${escapeHtml(v.id)}','REJECT','')" class="flex-1 btn-ghost text-xs py-2 text-red-700 border-red-200 hover:bg-red-50">Reject</button>
+          </div>
+        `;
+        vBox.appendChild(card);
+        fetchAdminVerificationImageUrl(v.id)
+          .then((objUrl) => {
+            const img = document.getElementById(`vimg_${v.id}`);
+            if (img) img.src = objUrl;
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
   if (!r || !r.ok || !r.data) return;
 
   const orders = r.data.disputes || [];
@@ -192,6 +243,24 @@ async function refreshAdmin() {
     }
   }
 }
+
+window.appVerifyDecide = async (userId, decision, gender) => {
+  let note = '';
+  if (decision === 'REJECT') {
+    const inp = prompt('Reason for rejection (optional):', 'Selfie + 4-digit code or ID not clear');
+    if (inp === null) return;
+    note = inp;
+  } else {
+    if (!confirm(`Approve verification as '${gender}' and permanently delete the ID selfie from R2?`)) return;
+  }
+  const r = await decideVerification(userId, decision, gender, note);
+  if (!r || !r.ok) {
+    alert((r && r.data && r.data.error) || 'Failed');
+    return;
+  }
+  await refreshAdmin();
+  alert(`Done! Verification ${decision === 'APPROVE' ? 'approved' : 'rejected'} and photo deleted from R2.`);
+};
 
 window.appRetryPayout = async (id) => {
   const r = await retryPayout(id);
