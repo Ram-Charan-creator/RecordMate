@@ -443,3 +443,200 @@ async function enableWebPushAlerts() {
   const res = await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
   return res && res.ok ? { ok: true } : { ok: false, error: 'Could not save push subscription.' };
 }
+
+// ---------- Instagram-style Notification Bell + Real-time Toast + App Badge ----------
+async function getNotifications(after) {
+  const qs = after ? `?after=${encodeURIComponent(after)}` : '';
+  const r = await api(`/api/notifications${qs}`, { skipAuthRedirect: true });
+  return r && r.ok && r.data ? r.data : { notifications: [], unread_count: 0 };
+}
+
+async function markNotificationsRead() {
+  return api('/api/notifications/mark-read', { method: 'POST', skipAuthRedirect: true });
+}
+
+function syncAppIconBadge(count) {
+  try {
+    const n = Number(count || 0);
+    if (n > 0 && navigator.setAppBadge) {
+      navigator.setAppBadge(n).catch(() => {});
+    } else if (n === 0 && navigator.clearAppBadge) {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  } catch {}
+}
+
+function initNotificationBell({ mountId = 'notifBellMount', onNewNotification } = {}) {
+  const mount = document.getElementById(mountId);
+  if (!mount) return null;
+
+  mount.className = 'relative';
+  mount.innerHTML = `
+    <button id="rmBellBtn" type="button" aria-label="Notifications" class="relative p-2 rounded-lg border border-gray-200 bg-white hover:border-orange-400 text-gray-700 flex items-center justify-center">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9"/>
+      </svg>
+      <span id="rmNotifBadge" class="hidden absolute -top-1.5 -right-1.5 bg-red-600 text-white text-[10px] font-bold min-w-[18px] h-[18px] rounded-full flex items-center justify-center px-1 shadow-sm">0</span>
+    </button>
+    <div id="rmNotifDrawer" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-11 w-[calc(100vw-1.5rem)] sm:w-80 bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+        <span class="font-bold text-xs text-gray-900">Notifications</span>
+        <span class="text-[10px] font-semibold text-orange-600">Live</span>
+      </div>
+      <div id="rmNotifList" class="max-h-96 overflow-y-auto divide-y divide-gray-100">
+        <div class="p-4 text-center text-xs text-gray-500">No notifications yet.</div>
+      </div>
+    </div>
+  `;
+
+  let toastEl = document.getElementById('rmNotifToast');
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.id = 'rmNotifToast';
+    toastEl.className =
+      'hidden fixed top-16 right-4 z-50 bg-white border-2 border-orange-500 shadow-xl rounded-xl p-3 max-w-xs w-[calc(100vw-2rem)] cursor-pointer';
+    document.body.appendChild(toastEl);
+  }
+
+  const bellBtn = document.getElementById('rmBellBtn');
+  const badgeEl = document.getElementById('rmNotifBadge');
+  const drawerEl = document.getElementById('rmNotifDrawer');
+  const listEl = document.getElementById('rmNotifList');
+
+  let items = [];
+  let unreadCount = 0;
+  let initialized = false;
+  const knownIds = new Set();
+  const freshlySeenIds = new Set();
+  let toastTimer = null;
+
+  function renderBadge(count) {
+    const n = Number(count || 0);
+    syncAppIconBadge(n);
+    if (n > 0) {
+      badgeEl.textContent = n > 99 ? '99+' : String(n);
+      badgeEl.classList.remove('hidden');
+    } else {
+      badgeEl.classList.add('hidden');
+    }
+  }
+
+  function renderList() {
+    if (!items.length) {
+      listEl.innerHTML = '<div class="p-4 text-center text-xs text-gray-500">No notifications yet.</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    for (const n of items) {
+      const a = document.createElement('a');
+      a.href = n.url || '/dashboard.html';
+      const isFresh = Number(n.is_read) === 0 || freshlySeenIds.has(n.id);
+      a.className =
+        'block px-3.5 py-2.5 hover:bg-orange-50 transition-colors ' +
+        (isFresh ? 'bg-orange-50/70' : 'bg-white');
+      a.innerHTML = `
+        <div class="flex items-start gap-2">
+          ${isFresh ? '<span class="mt-1.5 w-2 h-2 rounded-full bg-orange-500 shrink-0"></span>' : '<span class="mt-1.5 w-2 h-2 rounded-full bg-transparent shrink-0"></span>'}
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-semibold text-gray-900 truncate">${escapeHtml(n.title)}</div>
+            <div class="text-xs text-gray-600 mt-0.5 leading-snug">${escapeHtml(n.body)}</div>
+            <div class="text-[10px] text-gray-400 mt-1">${relativeTime(n.created_at)}</div>
+          </div>
+        </div>
+      `;
+      listEl.appendChild(a);
+    }
+  }
+
+  function showToast(n) {
+    toastEl.innerHTML = `
+      <div class="flex items-start gap-2.5">
+        <span class="w-2.5 h-2.5 mt-1 rounded-full bg-red-600 shrink-0"></span>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-bold text-gray-900 truncate">${escapeHtml(n.title)}</div>
+          <div class="text-xs text-gray-600 mt-0.5 line-clamp-2">${escapeHtml(n.body)}</div>
+          <div class="text-[10px] text-orange-600 font-semibold mt-1">Tap to view &rarr;</div>
+        </div>
+      </div>
+    `;
+    toastEl.classList.remove('hidden');
+    toastEl.onclick = async () => {
+      toastEl.classList.add('hidden');
+      await markNotificationsRead();
+      renderBadge(0);
+      window.location.href = n.url || '/dashboard.html';
+    };
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 5500);
+  }
+
+  async function poll() {
+    if (document.visibilityState === 'hidden') return;
+    const data = await getNotifications();
+    const fetched = data.notifications || [];
+    const newUnread = [];
+    for (const n of fetched) {
+      if (!knownIds.has(n.id)) {
+        knownIds.add(n.id);
+        if (initialized && Number(n.is_read) === 0) {
+          newUnread.push(n);
+        }
+      }
+    }
+    items = fetched;
+    unreadCount = Number(data.unread_count || 0);
+
+    const drawerOpen = !drawerEl.classList.contains('hidden');
+    if (drawerOpen && unreadCount > 0) {
+      for (const n of items) {
+        if (Number(n.is_read) === 0) freshlySeenIds.add(n.id);
+      }
+      unreadCount = 0;
+      renderBadge(0);
+      markNotificationsRead();
+    } else {
+      renderBadge(unreadCount);
+    }
+
+    renderList();
+
+    if (newUnread.length) {
+      if (!drawerOpen) showToast(newUnread[0]);
+      if (typeof onNewNotification === 'function') onNewNotification(newUnread);
+    }
+    initialized = true;
+  }
+
+  bellBtn.onclick = async (e) => {
+    e.stopPropagation();
+    const willOpen = drawerEl.classList.contains('hidden');
+    drawerEl.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      if (unreadCount > 0) {
+        for (const n of items) {
+          if (Number(n.is_read) === 0) freshlySeenIds.add(n.id);
+        }
+        unreadCount = 0;
+        renderBadge(0);
+        renderList();
+        await markNotificationsRead();
+      } else {
+        renderList();
+      }
+    }
+  };
+
+  document.addEventListener('click', (e) => {
+    if (!mount.contains(e.target)) {
+      drawerEl.classList.add('hidden');
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') poll();
+  });
+
+  poll();
+  const timer = setInterval(poll, 5000);
+  return { poll, stop: () => clearInterval(timer) };
+}

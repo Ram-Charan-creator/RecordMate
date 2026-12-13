@@ -40,6 +40,7 @@
       <span class="font-bold text-xl tracking-tight text-gray-900">Record<span class="text-orange-500">Mate</span></span>
     </a>
     <div class="flex items-center gap-2">
+      <div id="notifBellMount"></div>
       <button id="btnInstallAppDash" type="button" class="hidden border border-orange-300 bg-orange-50 text-orange-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg hover:bg-orange-100">Install App</button>
       <a id="navAdmin" href="/admin.html" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-700 hover:border-orange-400">Admin</a>
       <button id="btnPostRequest" class="btn-primary text-xs sm:text-sm hidden">+ Post Request</button>
@@ -662,6 +663,21 @@ async function init() {
   };
 
   await Promise.all([loadHome(), loadOrders()]);
+
+  initNotificationBell({
+    mountId: 'notifBellMount',
+    onNewNotification: () => {
+      if (currentNav === 'home') loadHome();
+      else if (currentNav === 'orders') loadOrders();
+    },
+  });
+
+  // Real-time open/my orders refresh every 8s when visible
+  setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    if (currentNav === 'home') loadHome();
+    else if (currentNav === 'orders') loadOrders();
+  }, 8000);
 }
 
 function updateThemeButton() {

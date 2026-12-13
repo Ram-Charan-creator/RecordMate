@@ -50,12 +50,23 @@ self.addEventListener('push', (event) => {
     }
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || 'RecordMate', {
-      body: data.body || '',
-      icon: '/assets/icon-192.png',
-      badge: '/assets/icon-192.png',
-      data: { url: data.url || '/dashboard.html' },
-    })
+    Promise.all([
+      self.registration.showNotification(data.title || 'RecordMate', {
+        body: data.body || '',
+        icon: '/assets/icon-192.png',
+        badge: '/assets/icon-192.png',
+        data: { url: data.url || '/dashboard.html' },
+      }),
+      (async () => {
+        try {
+          if (self.navigator && self.navigator.setAppBadge) {
+            await self.navigator.setAppBadge(1);
+          } else if (self.registration && self.registration.setAppBadge) {
+            await self.registration.setAppBadge(1);
+          }
+        } catch {}
+      })(),
+    ])
   );
 });
 
@@ -63,16 +74,25 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || '/dashboard.html';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ('focus' in client) {
-          client.navigate(targetUrl).catch(() => {});
-          return client.focus();
+    Promise.all([
+      (async () => {
+        try {
+          if (self.navigator && self.navigator.clearAppBadge) {
+            await self.navigator.clearAppBadge();
+          }
+        } catch {}
+      })(),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          if ('focus' in client) {
+            client.navigate(targetUrl).catch(() => {});
+            return client.focus();
+          }
         }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+      }),
+    ])
   );
 });

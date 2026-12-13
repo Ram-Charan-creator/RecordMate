@@ -1802,6 +1802,42 @@ async function handleAdminVerificationDecide(request, env, url, adminUser, targe
   return err('Invalid decision (expected APPROVE or REJECT)', 400);
 }
 
+// ---------- In-App Notification Feed (Instagram-style bell + unread count) ----------
+
+async function handleGetNotifications(request, env, url, user) {
+  const afterRaw = url.searchParams.get('after');
+  const after = afterRaw !== null ? Number(afterRaw) : null;
+  const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit') || 30)), 50);
+
+  let q = 'SELECT id, title, body, url, kind, order_id, is_read, created_at FROM notifications WHERE user_id = ?';
+  const params = [user.id];
+  if (after !== null && Number.isFinite(after) && after > 0) {
+    q += ' AND created_at > ?';
+    params.push(after);
+  }
+  q += ' ORDER BY created_at DESC LIMIT ?';
+  params.push(limit);
+
+  const [listRes, countRow] = await Promise.all([
+    env.DB.prepare(q).bind(...params).all(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0')
+      .bind(user.id)
+      .first(),
+  ]);
+
+  return json({
+    notifications: listRes.results || [],
+    unread_count: Number((countRow && countRow.cnt) || 0),
+  });
+}
+
+async function handleMarkNotificationsRead(request, env, url, user) {
+  await env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0')
+    .bind(user.id)
+    .run();
+  return json({ ok: true, unread_count: 0 });
+}
+
 // ---------- Web Push Subscriptions ----------
 
 async function handlePushSubscribe(request, env, url, user) {
@@ -1960,6 +1996,12 @@ async function handleApi(request, env, url, user, ctx) {
   if (resource === 'push' && seg.length === 2 && method === 'POST') {
     if (seg[1] === 'subscribe') return handlePushSubscribe(request, env, url, user);
     if (seg[1] === 'unsubscribe') return handlePushUnsubscribe(request, env, url, user);
+  }
+  if (resource === 'notifications') {
+    if (seg.length === 1 && method === 'GET') return handleGetNotifications(request, env, url, user);
+    if (seg.length === 2 && seg[1] === 'mark-read' && method === 'POST') {
+      return handleMarkNotificationsRead(request, env, url, user);
+    }
   }
   if (resource === 'wallet' && seg.length === 1 && method === 'GET') {
     return handleWallet(request, env, url, user);

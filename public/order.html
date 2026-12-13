@@ -42,7 +42,8 @@
       <img src="/assets/logo-mark.png" alt="RecordMate" class="h-8 w-8 object-contain">
       <span class="font-bold text-xl tracking-tight text-gray-900">Record<span class="text-orange-500">Mate</span></span>
     </a>
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-2.5">
+      <div id="notifBellMount"></div>
       <span id="ordUser" class="text-sm text-gray-600 hidden"></span>
       <button id="btnLogout" type="button" class="text-sm text-orange-600 hover:underline font-medium">Logout</button>
     </div>
@@ -230,6 +231,13 @@ async function init() {
   el('ordUser').textContent = currentUser.anon_tag || currentUser.display_name;
   el('ordUser').classList.remove('hidden');
   el('btnLogout').onclick = logout;
+  initNotificationBell({
+    mountId: 'notifBellMount',
+    onNewNotification: async () => {
+      await loadOrder();
+      render();
+    },
+  });
 
   const waBtn = el('btnShareWhatsApp');
   if (waBtn) {

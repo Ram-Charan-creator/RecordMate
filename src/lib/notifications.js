@@ -92,17 +92,30 @@ export async function pushToUserIds(env, userIds, payload) {
   }
 }
 
-export async function notifyUsers(env, users, { title, body, url = '/dashboard.html', emailSubject }) {
+export async function notifyUsers(env, users, { title, body, url = '/dashboard.html', kind = 'INFO', orderId = null, emailSubject }) {
   const list = (users || []).filter(Boolean);
   if (!list.length) return;
   const appUrl = String((env && env.APP_URL) || 'https://recordmate.proveit.co.in').replace(/\/$/, '');
   const fullUrl = url.startsWith('http') ? url : `${appUrl}${url.startsWith('/') ? url : '/' + url}`;
+  const ts = Date.now();
+
+  const dbWrites =
+    env && env.DB
+      ? list.map((u) =>
+          env.DB.prepare(
+            'INSERT INTO notifications (id, user_id, title, body, url, kind, order_id, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)'
+          )
+            .bind(crypto.randomUUID(), u.id, String(title || 'RecordMate'), String(body || ''), url, kind, orderId, ts)
+            .run()
+        )
+      : [];
 
   await Promise.allSettled([
+    ...dbWrites,
     pushToUserIds(
       env,
       list.map((u) => u.id),
-      { title, body, url }
+      { title, body, url, kind, orderId }
     ),
     ...list.map((u) =>
       u.email
@@ -134,6 +147,8 @@ export async function notifyMatchingWorkersNewOrder(env, order, customer) {
     title: 'New RecordMate Request',
     body: `"${order.title}" (${order.page_count || 5}p) — Earn ₹${amount}. Accept now!`,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
+    kind: 'ORDER_NEW',
+    orderId: order.id,
     emailSubject: `New matched request on RecordMate: ${order.title}`,
   });
 }
@@ -146,6 +161,8 @@ export async function notifyOrderAccepted(env, order) {
     title: 'Request Accepted!',
     body: `A verified helper accepted "${order.title}". Open Order Room to chat.`,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
+    kind: 'ORDER_ACCEPTED',
+    orderId: order.id,
   });
 }
 
@@ -157,6 +174,8 @@ export async function notifyOrderPaid(env, order, customer) {
     title: 'Payment Confirmed!',
     body: `Payment confirmed for "${order.title}". Private chat & your 6-digit handover OTP are unlocked.`,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
+    kind: 'PAYMENT',
+    orderId: order.id,
   });
 }
 
@@ -171,6 +190,8 @@ export async function notifyNewChatMessage(env, order, senderId, messageText) {
     title: `New message: ${order.title}`,
     body: preview,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
+    kind: 'CHAT',
+    orderId: order.id,
   });
 }
 
@@ -182,6 +203,8 @@ export async function notifyHandoverReady(env, order) {
     title: 'Proof Ready for Handover!',
     body: `Helper uploaded proof for "${order.title}". Inspect proof & meet at the daytime safe zone (9 AM–6 PM).`,
     url: `/order.html?id=${encodeURIComponent(order.id)}`,
+    kind: 'HANDOVER',
+    orderId: order.id,
   });
 }
 
