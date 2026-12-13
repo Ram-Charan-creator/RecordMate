@@ -5,8 +5,8 @@ import { b64urlEncode, isValidUpiId } from './auth.js';
 
 const ENC = new TextEncoder();
 
-export function cashfreePgBaseUrl(env) {
-  const mode = String((env && env.CASHFREE_ENV) || 'sandbox').toLowerCase();
+export function cashfreePgBaseUrl(env, forceSandbox = false) {
+  const mode = forceSandbox ? 'sandbox' : String((env && env.CASHFREE_ENV) || 'sandbox').toLowerCase();
   return mode === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
 }
 
@@ -15,7 +15,19 @@ export function cashfreePayoutBaseUrl(env) {
   return mode === 'production' ? 'https://api.cashfree.com/payout' : 'https://sandbox.cashfree.com/payout';
 }
 
-export function getPgCredentials(env) {
+export function getSandboxPgCredentials(env) {
+  const appId = String((env && env.CASHFREE_APP_ID) || '').trim();
+  const secretKey = String((env && env.CASHFREE_SECRET_KEY) || '').trim();
+  return { appId, secretKey };
+}
+
+export function getPgCredentials(env, forceSandbox = false) {
+  const mode = forceSandbox ? 'sandbox' : String((env && env.CASHFREE_ENV) || 'sandbox').toLowerCase();
+  if (mode === 'sandbox') {
+    const appId = String((env && (env.CASHFREE_APP_ID || env.CASHFREE_PG_APP_ID)) || '').trim();
+    const secretKey = String((env && (env.CASHFREE_SECRET_KEY || env.CASHFREE_PG_SECRET_KEY)) || '').trim();
+    return { appId, secretKey };
+  }
   const appId = String((env && (env.CASHFREE_PG_APP_ID || env.CASHFREE_APP_ID)) || '').trim();
   const secretKey = String((env && (env.CASHFREE_PG_SECRET_KEY || env.CASHFREE_SECRET_KEY)) || '').trim();
   return { appId, secretKey };
@@ -27,12 +39,13 @@ export function getPayoutCredentials(env) {
   return { clientId, clientSecret };
 }
 
-export async function cashfreeRequest(env, method, path, body) {
-  const { appId, secretKey } = getPgCredentials(env);
+export async function cashfreeRequest(env, method, path, body, { forceSandbox = false } = {}) {
+  const creds = forceSandbox ? getSandboxPgCredentials(env) : getPgCredentials(env, false);
+  const { appId, secretKey } = creds;
   if (!appId || !secretKey) {
-    throw new Error('Cashfree PG credentials not configured');
+    throw new Error(forceSandbox ? 'Cashfree Sandbox credentials (CASHFREE_APP_ID / CASHFREE_SECRET_KEY) not configured' : 'Cashfree PG credentials not configured');
   }
-  const res = await fetch(`${cashfreePgBaseUrl(env)}${path}`, {
+  const res = await fetch(`${cashfreePgBaseUrl(env, forceSandbox)}${path}`, {
     method,
     headers: {
       'x-client-id': appId,
@@ -119,6 +132,105 @@ export async function triggerCashfreeRefund(env, cfOrderId, amountInr, refundId)
     refund_id: refundId,
     refund_note: 'RecordMate admin dispute resolution refund',
   });
+}
+
+/**
+ * Cashfree Easy Split: Create/Fetch Vendor (POST /pg/easy-split/vendors)
+ */
+export async function ensureEasySplitVendor(env, worker, { forceSandbox = false } = {}) {
+  const cleanId = String((worker && worker.id) || 'vendor')
+    .replace(/[^a-zA-Z0-9_]/g, '')
+    .slice(0, 20);
+  const vendorId = (worker && worker.gateway_account_id) || `rm_v_${cleanId}`;
+  const upi = worker && (worker.payout_upi_id || worker.payout_upi || '').trim();
+  const bankAcc = worker && (worker.payout_bank_account || '').trim();
+  const ifsc = worker && (worker.payout_ifsc || '').trim().toUpperCase();
+  const holderName = String((worker && (worker.payout_name || worker.anon_tag)) || 'RecordMate Helper').slice(0, 80);
+
+  const payload = {
+    vendor_id: vendorId,
+    status: 'ACTIVE',
+    name: holderName,
+    email: (worker && worker.email) || 'vendor@recordmate.proveit.co.in',
+    phone: Number(String((worker && worker.phone) || '9999999999').replace(/\D/g, '').slice(-10)) || 9999999999,
+    verify_account: false,
+    dashboard_access: false,
+    schedule_option: 1,
+  };
+  if (isValidUpiId(upi)) {
+    payload.upi = { vpa: upi, account_holder: holderName };
+  } else if (bankAcc && ifsc) {
+    payload.bank = { account_number: bankAcc, account_holder: holderName, ifsc };
+  } else {
+    throw new Error('Helper UPI ID or Bank Account + IFSC required for Easy Split vendor');
+  }
+
+  try {
+    const res = await cashfreeRequest(env, 'POST', '/easy-split/vendors', payload, { forceSandbox });
+    return { vendor_id: res.vendor_id || vendorId, vendor: res };
+  } catch (e) {
+    if (e.status === 409) {
+      const existing = await cashfreeRequest(env, 'GET', `/easy-split/vendors/${encodeURIComponent(vendorId)}`, null, { forceSandbox });
+      return { vendor_id: existing.vendor_id || vendorId, vendor: existing };
+    }
+    throw e;
+  }
+}
+
+/**
+ * Cashfree Easy Split: Create Order with order_splits or Split After Payment
+ */
+export async function createEasySplitSandboxOrder(
+  env,
+  { cfOrderId, amountInr, vendorId, splitPercentage = 88, returnUrl, notifyUrl }
+) {
+  return cashfreeRequest(
+    env,
+    'POST',
+    '/orders',
+    {
+      order_id: cfOrderId,
+      order_amount: Number(amountInr),
+      order_currency: 'INR',
+      customer_details: {
+        customer_id: 'rm_sandbox_test',
+        customer_email: 'sandbox-test@recordmate.proveit.co.in',
+        customer_name: 'RecordMate Test',
+        customer_phone: '9999999999',
+      },
+      order_meta: {
+        return_url: returnUrl,
+        notify_url: notifyUrl,
+      },
+      order_splits: [
+        {
+          vendor_id: vendorId,
+          percentage: Number(splitPercentage),
+          tags: { platform: 'RecordMate', mode: 'sandbox_test' },
+        },
+      ],
+    },
+    { forceSandbox: true }
+  );
+}
+
+export async function splitOrderViaEasySplit(env, { cfOrderId, vendorId, workerPayoutInr, forceSandbox = false }) {
+  return cashfreeRequest(
+    env,
+    'POST',
+    `/easy-split/orders/${encodeURIComponent(cfOrderId)}/split`,
+    {
+      split: [
+        {
+          vendor_id: vendorId,
+          amount: Number(workerPayoutInr),
+          tags: { platform: 'RecordMate' },
+        },
+      ],
+      disable_split: true,
+    },
+    { forceSandbox }
+  );
 }
 
 /**

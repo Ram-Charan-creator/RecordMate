@@ -29,6 +29,9 @@ import {
   getCashfreeOrderPayments,
   triggerCashfreeRefund,
   initiateCashfreePayoutTransfer,
+  ensureEasySplitVendor,
+  createEasySplitSandboxOrder,
+  splitOrderViaEasySplit,
   getPgCredentials,
   getPayoutCredentials,
 } from './lib/payments.js';
@@ -1929,6 +1932,54 @@ async function handleAdminDisputes(request, env) {
   return json({ disputes: safeDisputes, queued_payouts: safeQueued, reports: reports.results || [] });
 }
 
+// POST /api/admin/test-easy-split (Admin-only: tests Cashfree Easy Split Vendor + Order in SANDBOX safely)
+async function handleAdminTestEasySplit(request, env, url) {
+  const body = await readJson(request);
+  const amountInr = Math.max(10, Math.round(Number((body && body.amount_inr) || 100)));
+  const testUpi = String((body && body.vendor_upi) || 'testsuccess@gocash').trim();
+  const splitPct = 100 - Number(env.PLATFORM_COMMISSION_PERCENT || 12);
+  const { platformFee, workerPayout } = computeSplitAmounts(amountInr, env);
+
+  const mockWorker = {
+    id: `sbx_${now().toString(36)}`,
+    anon_tag: 'Sandbox Helper',
+    email: 'sandbox-helper@recordmate.proveit.co.in',
+    phone: '9876543210',
+    payout_name: 'RecordMate Sandbox Helper',
+    payout_upi_id: testUpi,
+  };
+
+  try {
+    const vendorRes = await ensureEasySplitVendor(env, mockWorker, { forceSandbox: true });
+    const cfOrderId = `rm_es_test_${now()}`;
+    const originHeader = request.headers.get('Origin') || resolveAllowedOrigins(env)[0];
+    const orderRes = await createEasySplitSandboxOrder(env, {
+      cfOrderId,
+      amountInr,
+      vendorId: vendorRes.vendor_id,
+      splitPercentage: splitPct,
+      returnUrl: `${originHeader}/admin.html?es_order_id={order_id}`,
+      notifyUrl: `${url.origin}/api/webhooks/cashfree-pg`,
+    });
+    return json({
+      ok: true,
+      sandbox: true,
+      vendor_id: vendorRes.vendor_id,
+      vendor_status: (vendorRes.vendor && vendorRes.vendor.status) || 'ACTIVE',
+      cf_order_id: cfOrderId,
+      payment_session_id: orderRes.payment_session_id,
+      split_summary: {
+        total_amount_inr: amountInr,
+        platform_fee_inr: platformFee,
+        vendor_payout_inr: workerPayout,
+        vendor_share_percent: splitPct,
+      },
+    });
+  } catch (e) {
+    return err(e.message || 'Easy Split Sandbox test failed', e.status || 502, {}, { details: e.data || null });
+  }
+}
+
 // POST /api/admin/orders/:id/resolve
 async function handleAdminResolve(request, env, url, user, id) {
   const order = await getOrder(env, id);
@@ -2158,6 +2209,9 @@ async function handleApi(request, env, url, user, ctx) {
     }
     if (seg.length === 3 && seg[1] === 'retry-payout' && method === 'POST') {
       return requireRole('ADMIN')(handleAdminRetryPayout)(request, env, url, user, seg[2]);
+    }
+    if (seg.length === 2 && seg[1] === 'test-easy-split' && method === 'POST') {
+      return requireRole('ADMIN')(handleAdminTestEasySplit)(request, env, url, user);
     }
     if (seg.length === 4 && seg[1] === 'orders' && seg[3] === 'resolve' && method === 'POST') {
       return requireRole('ADMIN')(handleAdminResolve)(request, env, url, user, seg[2]);
